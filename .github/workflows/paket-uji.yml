@@ -22,6 +22,7 @@ jobs:
   uji-dan-screenshot:
     name: uji LMS + screenshot paket
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     outputs:
       run_id: ${{ steps.sumber.outputs.run_id }}
       head_sha: ${{ steps.sumber.outputs.head_sha }}
@@ -86,19 +87,34 @@ jobs:
           curl -sf http://127.0.0.1:3210/healthz
           echo
       - name: "e2e: login -> praktik -> game -> progres (gerbang)"
-        run: node tools/ew-lms-e2e.mjs shots/e2e
+        run: timeout 300 node tools/ew-lms-e2e.mjs shots/e2e
+      # CDP send() tanpa timeout bisa menggantung bila Chrome/renderer
+      # mati di tengah jalan (SwiftShader). Setiap harness dibungkus
+      # `timeout` + satu kali ulang supaya kegagalan terlihat cepat.
       - name: "screenshot: pintu 1x2 dekat"
-        run: node tools/ew-pintu-dekat.mjs static/game shots/pintu-dekat
+        run: |
+          timeout 240 node tools/ew-pintu-dekat.mjs static/game shots/pintu-dekat \
+            || { echo "::warning::pintu-dekat gagal, ulang sekali"; sleep 5; timeout 240 node tools/ew-pintu-dekat.mjs static/game shots/pintu-dekat; }
       - name: "screenshot: pintu buka/tutup F"
-        run: node tools/ew-pintu-buka.mjs static/game shots/pintu-buka
+        run: |
+          timeout 240 node tools/ew-pintu-buka.mjs static/game shots/pintu-buka \
+            || { echo "::warning::pintu-buka gagal, ulang sekali"; sleep 5; timeout 240 node tools/ew-pintu-buka.mjs static/game shots/pintu-buka; }
       - name: "screenshot: sapuan spawn 360 (fasad kota)"
-        run: node tools/ew-bukti-pintu.mjs static/game shots/sapuan
+        run: |
+          timeout 300 node tools/ew-bukti-pintu.mjs static/game shots/sapuan \
+            || { echo "::warning::sapuan gagal, ulang sekali"; sleep 5; timeout 300 node tools/ew-bukti-pintu.mjs static/game shots/sapuan; }
       - name: "screenshot: papan tanda berteks"
-        run: node tools/ew-paket-tanda.mjs static/game shots/tanda
+        run: |
+          timeout 240 node tools/ew-paket-tanda.mjs static/game shots/tanda \
+            || { echo "::warning::tanda gagal, ulang sekali"; sleep 5; timeout 240 node tools/ew-paket-tanda.mjs static/game shots/tanda; }
       - name: "screenshot: jalan/kota desktop + HP"
-        run: node tools/ew-shot.mjs static/game shots/kota paket
+        run: |
+          timeout 300 node tools/ew-shot.mjs static/game shots/kota paket \
+            || { echo "::warning::kota gagal, ulang sekali"; sleep 5; timeout 300 node tools/ew-shot.mjs static/game shots/kota paket; }
       - name: "screenshot: HUD mobile sentuh"
-        run: node tools/ew-hud-mobile.mjs static/game shots/hud hud
+        run: |
+          timeout 300 node tools/ew-hud-mobile.mjs static/game shots/hud hud \
+            || { echo "::warning::hud gagal, ulang sekali"; sleep 5; timeout 300 node tools/ew-hud-mobile.mjs static/game shots/hud hud; }
       - name: Matikan server
         if: always()
         run: kill "$(cat lms.pid)" 2>/dev/null || true
@@ -116,6 +132,7 @@ jobs:
     name: susun paket + terbitkan release
     needs: [uji-dan-screenshot]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Unduh artefak build dari run sumber
         uses: actions/download-artifact@v4
