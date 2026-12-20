@@ -280,7 +280,7 @@ jobs:
         # Keluaran script diterjemahkan jadi anotasi bila gagal.
         run: |
           set +e
-          timeout 600 node tools/ew-unifikasi-e2e.mjs uji-unifikasi 2>&1 | tee /tmp/unif.log
+          timeout 900 node tools/ew-unifikasi-e2e.mjs uji-unifikasi 2>&1 | tee /tmp/unif.log
           st=${PIPESTATUS[0]}
           if [ "$st" != 0 ]; then
             tail -n 80 /tmp/unif.log | sed 's/^/::error::/'

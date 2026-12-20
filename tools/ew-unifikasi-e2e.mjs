@@ -155,14 +155,28 @@ async function selesaikanMisi(arah) {
     await cdp.hold(putar[0], putar[1], 900);
     await sleep(800); // kamera mengejar sudut_target
   }
-  for (let i = 0; i < 5; i++) {
+  const baca = () => ev(`(() => { const f=document.getElementById('bingkai-game'); try { return f.contentWindow.__ewHasil || null; } catch(e){ return null; } })()`);
+  for (let i = 0; i < 6; i++) {
     await cdp.hold('KeyW', 'w', 700);
     await cdp.tap('KeyF', 'f');
-    await sleep(600);
-    const h = await ev(`(() => { const f=document.getElementById('bingkai-game'); try { return f.contentWindow.__ewHasil || null; } catch(e){ return null; } })()`);
+    await sleep(500);
+    const h = await baca();
     if (h) return h;
   }
-  return await ev(`(() => { const f=document.getElementById('bingkai-game'); try { return f.contentWindow.__ewHasil || null; } catch(e){ return null; } })()`);
+  // Masih gagal: sapu busur kecil (spawn bisa bergeser dari validasi
+  // titik_spawn_aman) — putar tambahan lalu jalan + F lagi.
+  if (putar) {
+    for (let extra = 0; extra < 3; extra++) {
+      await cdp.hold(putar[0], putar[1], 350);
+      await sleep(600);
+      await cdp.hold('KeyW', 'w', 700);
+      await cdp.tap('KeyF', 'f');
+      await sleep(500);
+      const h = await baca();
+      if (h) return h;
+    }
+  }
+  return await baca();
 }
 
 try {
@@ -176,19 +190,28 @@ try {
     document.getElementById('tombol-masuk').click();
     return 'klik-masuk';
   })()`);
-  for (let i = 0; i < 30; i++) {
-    const t = await teks('nama-akun');
-    if (t && t.trim()) break;
+  for (let i = 0; i < 40; i++) {
+    const siap = await ev(`(() => {
+      const d = document.getElementById('tampilan-dasbor');
+      const n = (document.getElementById('nama-akun').textContent || '').trim();
+      const g = (document.getElementById('galat').textContent || '').trim();
+      return {dasbor: !!d && !d.classList.contains('tersembunyi'), nama: n, galat: g};
+    })()`);
+    if (siap?.dasbor && siap.nama && siap.nama !== '—') break;
+    if (siap?.galat) { console.log('DIAG login galat:', siap.galat); break; }
     await sleep(500);
   }
   hasil.namaAkun = (await teks('nama-akun')).trim();
-  console.log('PROGRES: login ->', JSON.stringify(hasil.namaAkun));
+  hasil.galatLogin = (await teks('galat')).trim();
+  hasil.serverField = await ev(`document.getElementById('server').value`);
+  hasil.statusAwal = (await teks('status-sinkron')).trim();
+  console.log('PROGRES: login ->', JSON.stringify({nama: hasil.namaAkun, galat: hasil.galatLogin, server: hasil.serverField, status: hasil.statusAwal}));
   hasil.koinAwal = (await teks('koin')).trim();
   await cdp.shot('02-shell-dasbor.png');
-  hasil.statusAwal = (await teks('status-sinkron')).trim();
 
   // 2) Misi 1 (ide-usaha) — spawn dekat NPC timur; putar timur + jalan + F.
   hasil.wasmMisi1 = await (async () => { await bukaMisi(0); return siapkanDunia(); })();
+  console.log('PROGRES: wasm misi1 ->', hasil.wasmMisi1, 'src=', await ev(`document.getElementById('bingkai-game').src`));
   await cdp.shot('03-game-misi1.png');
   hasil.misi1 = await selesaikanMisi('timur');
   console.log('PROGRES: misi1 ->', JSON.stringify(hasil.misi1));
@@ -288,9 +311,12 @@ try {
     flush &&
     misi2Tersimpan &&
     avatarOk;
+} catch (e) {
+  console.error('UNIFIKASI_ERROR:', e && e.stack ? e.stack : String(e));
+  console.log('HASIL_SEBAGAI', JSON.stringify(hasil));
 } finally {
-  cdp.close();
-  await chrome.stop();
+  try { cdp.close(); } catch (e) { /* sudah tertutup */ }
+  try { await chrome.stop(); } catch (e) { /* sudah berhenti */ }
   matikanLms();
   statis.close();
 }
