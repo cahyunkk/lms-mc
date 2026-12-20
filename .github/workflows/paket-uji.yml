@@ -158,8 +158,26 @@ jobs:
           Expand-Archive -Force sumber\LMS-Website-Windows.zip pkg-lms
           if (-not (Test-Path pkg-game\EntrepreneurWorld.exe)) { Write-Host "::error::EXE tidak ada setelah ekstrak"; exit 1 }
           if (-not (Test-Path pkg-lms\lms-server.exe)) { Write-Host "::error::server tidak ada setelah ekstrak"; exit 1 }
+      - name: Mesa software OpenGL (runner tanpa GPU/driver WGL)
+        shell: pwsh
+        run: |
+          # miniquad panic "WGL_ARB_pixel_format is required" pada driver
+          # dasar runner — pakai Mesa llvmpipe (app-local opengl32.dll).
+          $url = 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          Invoke-WebRequest -Uri $url -OutFile mesa.7z
+          7z x mesa.7z -omesa -y | Out-Null
+          $x64 = Get-ChildItem mesa -Recurse -Directory | Where-Object { $_.Name -eq 'x64' } | Select-Object -First 1
+          if (-not $x64) {
+            Write-Host "::error::folder x64 tidak ada di paket Mesa"
+            Get-ChildItem mesa -Recurse | Select-Object -First 30 -ExpandProperty FullName | ForEach-Object { Write-Host "::error::$_" }
+            exit 1
+          }
+          Copy-Item (Join-Path $x64.FullName '*') pkg-game -Force
+          Write-Host "Mesa siap: $(((Get-ChildItem pkg-game -Filter '*.dll') | Select-Object -ExpandProperty Name) -join ', ')"
       - name: "uji EXE: masuk LMS -> misi -> server -> avatar"
         shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
         run: |
           $ErrorActionPreference = 'Continue'
           & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 `
