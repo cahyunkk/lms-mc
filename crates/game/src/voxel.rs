@@ -7678,14 +7678,29 @@ mod uji {
         assert_eq!(w.blok_di(0, 0, 84), Block::Planks, "dek jembatan sungai");
         assert_eq!(w.blok_di(0, 3, -2), Block::Lamp, "air mancur plaza");
         assert_eq!(w.blok_di(11, 0, 9), Block::DoorClosed, "pintu Galeri");
-        // Spawn + pusat distrik tetap bebas (fast travel/NPC).
+        // Spawn + pusat distrik (SEMUA, termasuk3 distrik gunung
+        // y>0) tetap bebas dan kering untuk fast travel/NPC.
         assert!(!w.menabrak(TITIK_SPAWN, RADIUS_PEMAIN, TINGGI_PEMAIN));
-        for d in DISTRIK.iter().filter(|d| d.pusat.y == 0.0) {
-            let titik = w.titik_spawn_aman(d.pusat, 16.0);
+        assert!(w.posisi_aman(TITIK_SPAWN), "spawn plaza harus kering");
+        for d in DISTRIK.iter() {
+            let titik = w.titik_spawn_aman(d.pusat, 24.0);
             assert!(
                 !w.menabrak(titik, RADIUS_PEMAIN, TINGGI_PEMAIN),
                 "pusat {} terblokir",
                 d.nama
+            );
+            assert!(
+                w.posisi_aman(titik),
+                "pusat {} mendarat tidak kering/bebas: {titik:?}",
+                d.nama
+            );
+            // Pendaratan harus dekat tujuan — jatuh ke fallback
+            // plaza berarti pencarian gunung/distrik gagal.
+            assert!(
+                titik.distance(d.pusat) < 60.0,
+                "pusat {} jatuh terlalu jauh: {titik:?} (pusat {:?})",
+                d.nama,
+                d.pusat
             );
         }
     }
