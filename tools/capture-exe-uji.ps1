@@ -100,8 +100,9 @@ function Tahan-Tombol([IntPtr]$h, [int]$vk, [int]$ms) {
 function Vks-DariTeks([string]$teks) {
   $hasil = @()
   foreach ($c in $teks.ToCharArray()) {
-    if ($c -ge 'A' -and $c -le 'Z') { $hasil += ,@([int][char]$c - 0x20, $true) }
-    elseif ($c -ge 'a' -and $c -le 'z') { $hasil += ,@([int][char]$c, $false) }
+    # VK huruf selalu 0x41..0x5A (huruf besar = kode ASCII-nya).
+    if ($c -ge 'A' -and $c -le 'Z') { $hasil += ,@([int][char]$c, $true) }
+    elseif ($c -ge 'a' -and $c -le 'z') { $hasil += ,@([int][char]$c - 0x20, $false) }
     elseif ($c -ge '0' -and $c -le '9') { $hasil += ,@([int][char]$c, $false) }
     elseif ($c -eq '@') { $hasil += ,@(0x32, $true) }   # shift+2
     elseif ($c -eq '.') { $hasil += ,@(0xBE, $false) }
@@ -181,6 +182,11 @@ Start-Sleep -Milliseconds 400
 Tekan-Tombol $h 0x0D   # ENTER -> MASUK
 Start-Sleep -Seconds 6 # login + dasbor (thread jaringan)
 Simpan-Jendela $h (Join-Path $KeluarDir 'exe-02-dasbor.png')
+# Anotasi diagnostik: penanda [LMS] dari dalam EXE + status file sesi.
+$sesiPath = Join-Path $Kerja 'entrepreneur-world-sesi.txt'
+Write-Host "DIAG sesi=$(Test-Path $sesiPath)"
+$outSekarang = Get-Content $exeOut -Raw -ErrorAction SilentlyContinue
+if ($outSekarang) { $outSekarang -split "`n" | Where-Object { $_ -match '\[LMS\]' } | ForEach-Object { Write-Host "DIAG $_" } }
 
 # ---- 3) [MASUK DUNIA] lewat Enter di layar dasbor ----
 Tekan-Tombol $h 0x0D
@@ -264,6 +270,8 @@ if (($save2 -notcontains 'avatar0=2')) {
 # ---- 7) bereskan ----
 Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
 
+$outAkhir = Get-Content $exeOut -Raw -ErrorAction SilentlyContinue
+if ($outAkhir) { $outAkhir -split "`n" | Where-Object { $_ -match '\[LMS\]' } | ForEach-Object { Write-Host "DIAG-akhir $_" } }
 if ($gagal.Count -gt 0) {
   $gagal | ForEach-Object { Write-Host "::error::$_" }
   Write-Host "EXE_UJI_GAGAL: $($gagal -join ' | ')"

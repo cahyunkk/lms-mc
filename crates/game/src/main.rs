@@ -4089,7 +4089,7 @@ fn gambar_hotbar(lebar: f32, tinggi: f32) {
 // sama), dasbor dari /api/dasbor, progres lewat antrean offline.
 
 #[cfg(not(target_arch = "wasm32"))]
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy, Debug)]
 enum FaseLms {
     Masuk,
     Dasbor,
@@ -4147,6 +4147,10 @@ impl LayarLms {
             r_aksi2: Rect::new(0.0, 0.0, 0.0, 0.0),
             r_aksi3: Rect::new(0.0, 0.0, 0.0, 0.0),
         };
+        println!(
+            "[LMS] layar baru fase={:?} server={} email={}",
+            l.fase, l.server, l.email
+        );
         if ada_token {
             l.mulai_dasbor();
         }
@@ -4203,36 +4207,42 @@ impl LayarLms {
         for b in datang {
             match b {
                 lms_native::Balas::Masuk(Ok(token)) => {
+                    println!("[LMS] masuk OK token_len={}", token.len());
                     self.token = token.clone();
                     lms_native::simpan_sesi(&self.server, &self.email, &token);
                     self.pesan = "Masuk berhasil. Mengambil dasbor…".to_owned();
                     self.mulai_dasbor();
                 }
                 lms_native::Balas::Masuk(Err(p)) => {
+                    println!("[LMS] masuk GAGAL: {p}");
                     self.sibuk = false;
                     self.pesan = format!("Masuk gagal: {p}");
                 }
                 lms_native::Balas::Dasbor(Ok(d)) => {
+                    println!(
+                        "[LMS] dasbor OK koin={} badges={} misi={:?}",
+                        d.koin,
+                        d.badges.len(),
+                        d.misi_selesai
+                    );
                     self.dasbor = Some(d);
                     self.sibuk = false;
                     self.pesan = "Tersinkron dengan server LMS.".to_owned();
                     self.mulai_kirim();
                 }
                 lms_native::Balas::Dasbor(Err(p)) => {
+                    println!("[LMS] dasbor GAGAL: {p}");
                     self.dasbor = None;
                     self.sibuk = false;
                     self.pesan = format!("Offline / dasbor belum terjangkau: {p}");
                 }
                 lms_native::Balas::Kirim(0) => {
-                    if !self.sibuk {
-                        self.pesan = "Semua perubahan tersinkron ke server.".to_owned();
-                    }
+                    self.sibuk = false;
+                    self.pesan = "Semua perubahan tersinkron ke server.".to_owned();
                 }
                 lms_native::Balas::Kirim(n) => {
-                    if !self.sibuk {
-                        self.pesan =
-                            format!("{n} perubahan masih menunggu sinkron (antrean offline).");
-                    }
+                    self.sibuk = false;
+                    self.pesan = format!("{n} perubahan masih menunggu sinkron (antrean offline).");
                 }
             }
         }
@@ -5096,6 +5106,7 @@ async fn main() {
                             eko.koin = d.koin as i32;
                         }
                     }
+                    println!("[LMS] MASUK DUNIA");
                     layar_lms.fase = FaseLms::Dunia;
                 }
                 next_frame().await;
