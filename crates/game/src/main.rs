@@ -78,6 +78,8 @@
 mod asset_lokal;
 mod font_teks;
 mod karakter;
+#[cfg(not(target_arch = "wasm32"))]
+mod lms_native;
 mod skin_lokal;
 mod voxel;
 
@@ -274,7 +276,17 @@ extern "C" {
         misi_sampingan: i32,
     );
     /// postMessage ringkasan ekonomi ke halaman induk (idempoten via event_id).
-    fn ew_kirim_ringkasan(penghitung_event: i32, koin: i32, nilai_usaha: i32, harian_selesai: i32);
+    fn ew_kirim_ringkasan(
+        penghitung_event: i32,
+        koin: i32,
+        nilai_usaha: i32,
+        harian_selesai: i32,
+        inv0: i32,
+        inv1: i32,
+        inv2: i32,
+        inv3: i32,
+        inv4: i32,
+    );
     /// SFX/musik prosedural: jenis 0=klik 1=sukses 2=koin 3=gagal 4=pintu
     /// 99=atur mute saja. `bisu` 1 = mute.
     fn ew_suara(jenis: i32, bisu: i32);
@@ -365,7 +377,13 @@ fn kode_misi_awal() -> i32 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        0
+        // EXE: deep-link lewat env EW_MISI (ide-usaha|modal-awal|tantangan-usaha).
+        match std::env::var("EW_MISI").unwrap_or_default().as_str() {
+            "ide-usaha" => 1,
+            "modal-awal" => 2,
+            "tantangan-usaha" => 3,
+            _ => 0,
+        }
     }
 }
 
@@ -470,7 +488,16 @@ fn lapor_misi(kode: i32) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = kode;
+        // EXE: masuk antrean offline + kirim ke server LMS (satu akun
+        // dengan website/APK; idempoten via event_id).
+        let slug = match kode {
+            1 => "ide-usaha",
+            2 => "modal-awal",
+            3 => "tantangan-usaha",
+            _ => return,
+        };
+        let body = format!("{{\"misi\":\"{slug}\",\"event_id\":\"{slug}-selesai\"}}");
+        lms_native::antre_lalu_kirim("/api/progres-game", body);
     }
 }
 
@@ -1749,6 +1776,11 @@ impl Ekonomi {
                         self.koin,
                         self.nilai_usaha(bucket_waktu()),
                         i32::from(self.harian_selesai),
+                        self.inventaris[0],
+                        self.inventaris[1],
+                        self.inventaris[2],
+                        self.inventaris[3],
+                        self.inventaris[4],
                     );
                 }
             }
@@ -1780,6 +1812,24 @@ impl Ekonomi {
             }
             let refs: Vec<(&str, i32)> = pasangan.iter().map(|(k, v)| (k.as_str(), *v)).collect();
             tulis_simpanan_native(&refs);
+            // Bermakna = perubahan ekonomi nyata: kirim ringkasan ke
+            // server LMS lewat antrean offline (bila sudah masuk akun).
+            if bermakna {
+                let body = format!(
+                    "{{\"event_id\":\"ekonomi-{}\",\"koin\":{},\"nilai_usaha\":{},\
+                     \"misi_harian_selesai\":{},\"inventaris\":[{},{},{},{},{}]}}",
+                    self.penghitung_event,
+                    self.koin,
+                    self.nilai_usaha(bucket_waktu()),
+                    i32::from(self.harian_selesai),
+                    self.inventaris[0],
+                    self.inventaris[1],
+                    self.inventaris[2],
+                    self.inventaris[3],
+                    self.inventaris[4],
+                );
+                lms_native::antre_lalu_kirim("/api/ringkasan-ekonomi", body);
+            }
         }
     }
 
@@ -4034,6 +4084,547 @@ fn gambar_hotbar(lebar: f32, tinggi: f32) {
     }
 }
 
+// ---------- Layar LMS native (EXE): masuk -> dasbor ringkas -> dunia ----------
+// Satu akun dengan website/APK: token dari /api/masuk (tabel sesi yang
+// sama), dasbor dari /api/dasbor, progres lewat antrean offline.
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(PartialEq, Clone, Copy)]
+enum FaseLms {
+    Masuk,
+    Dasbor,
+    Dunia,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct LayarLms {
+    fase: FaseLms,
+    server: String,
+    email: String,
+    sandi: String,
+    fokus: usize, // 0=server, 1=email, 2=kata sandi
+    pesan: String,
+    sibuk: bool,
+    dasbor: Option<lms_native::Dasbor>,
+    token: String,
+    receiver: Option<std::sync::mpsc::Receiver<lms_native::Balas>>,
+    r_server: Rect,
+    r_email: Rect,
+    r_sandi: Rect,
+    r_aksi: Rect,
+    r_aksi2: Rect,
+    r_aksi3: Rect,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl LayarLms {
+    fn baru() -> Self {
+        let (server, email, token) = lms_native::baca_sesi();
+        let ada_token = !token.is_empty();
+        let mut l = LayarLms {
+            fase: if ada_token {
+                FaseLms::Dasbor
+            } else {
+                FaseLms::Masuk
+            },
+            server,
+            email,
+            sandi: String::new(),
+            fokus: 2,
+            pesan: if ada_token {
+                "Menyinkronkan dasbor dari server LMS…".to_owned()
+            } else {
+                "Masuk dengan akun LMS — akun yang sama dengan website & APK.".to_owned()
+            },
+            sibuk: false,
+            dasbor: None,
+            token,
+            receiver: None,
+            r_server: Rect::new(0.0, 0.0, 0.0, 0.0),
+            r_email: Rect::new(0.0, 0.0, 0.0, 0.0),
+            r_sandi: Rect::new(0.0, 0.0, 0.0, 0.0),
+            r_aksi: Rect::new(0.0, 0.0, 0.0, 0.0),
+            r_aksi2: Rect::new(0.0, 0.0, 0.0, 0.0),
+            r_aksi3: Rect::new(0.0, 0.0, 0.0, 0.0),
+        };
+        if ada_token {
+            l.mulai_dasbor();
+        }
+        l
+    }
+
+    fn mulai_dasbor(&mut self) {
+        self.sibuk = true;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.receiver = Some(rx);
+        let server = self.server.clone();
+        let token = self.token.clone();
+        std::thread::spawn(move || {
+            let hasil = lms_native::ambil_dasbor(&server, &token);
+            let _ = tx.send(lms_native::Balas::Dasbor(hasil));
+        });
+    }
+
+    fn mulai_masuk(&mut self) {
+        self.sibuk = true;
+        self.pesan = "Menghubungi server LMS…".to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.receiver = Some(rx);
+        let server = self.server.clone();
+        let email = self.email.clone();
+        let sandi = self.sandi.clone();
+        std::thread::spawn(move || {
+            let hasil = lms_native::login(&server, &email, &sandi);
+            let _ = tx.send(lms_native::Balas::Masuk(hasil));
+        });
+    }
+
+    fn mulai_kirim(&mut self) {
+        if self.token.is_empty() || self.sibuk {
+            return;
+        }
+        self.sibuk = true;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.receiver = Some(rx);
+        lms_native::kirim_antrean_async(self.server.clone(), self.token.clone(), tx);
+    }
+
+    /// Terima hasil thread jaringan (tanpa memblokir frame).
+    fn polled(&mut self) {
+        let mut datang = Vec::new();
+        if let Some(rx) = &mut self.receiver {
+            loop {
+                match rx.try_recv() {
+                    Ok(b) => datang.push(b),
+                    Err(_) => break,
+                }
+            }
+        }
+        for b in datang {
+            match b {
+                lms_native::Balas::Masuk(Ok(token)) => {
+                    self.token = token.clone();
+                    lms_native::simpan_sesi(&self.server, &self.email, &token);
+                    self.pesan = "Masuk berhasil. Mengambil dasbor…".to_owned();
+                    self.mulai_dasbor();
+                }
+                lms_native::Balas::Masuk(Err(p)) => {
+                    self.sibuk = false;
+                    self.pesan = format!("Masuk gagal: {p}");
+                }
+                lms_native::Balas::Dasbor(Ok(d)) => {
+                    self.dasbor = Some(d);
+                    self.sibuk = false;
+                    self.pesan = "Tersinkron dengan server LMS.".to_owned();
+                    self.mulai_kirim();
+                }
+                lms_native::Balas::Dasbor(Err(p)) => {
+                    self.dasbor = None;
+                    self.sibuk = false;
+                    self.pesan = format!("Offline / dasbor belum terjangkau: {p}");
+                }
+                lms_native::Balas::Kirim(0) => {
+                    if !self.sibuk {
+                        self.pesan = "Semua perubahan tersinkron ke server.".to_owned();
+                    }
+                }
+                lms_native::Balas::Kirim(n) => {
+                    if !self.sibuk {
+                        self.pesan =
+                            format!("{n} perubahan masih menunggu sinkron (antrean offline).");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Peta tombol keyboard -> karakter (termasuk simbol yang dibutuhkan
+/// email/URL: @ : / - _ .). Shift = kapital/simbol atas.
+#[cfg(not(target_arch = "wasm32"))]
+fn karakter_tekan(kc: KeyCode, shift: bool) -> Option<char> {
+    use KeyCode::*;
+    let c = match kc {
+        A => 'a',
+        B => 'b',
+        C => 'c',
+        D => 'd',
+        E => 'e',
+        F => 'f',
+        G => 'g',
+        H => 'h',
+        I => 'i',
+        J => 'j',
+        K => 'k',
+        L => 'l',
+        M => 'm',
+        N => 'n',
+        O => 'o',
+        P => 'p',
+        Q => 'q',
+        R => 'r',
+        S => 's',
+        T => 't',
+        U => 'u',
+        V => 'v',
+        W => 'w',
+        X => 'x',
+        Y => 'y',
+        Z => 'z',
+        Key0 => '0',
+        Key1 => '1',
+        Key2 => '2',
+        Key3 => '3',
+        Key4 => '4',
+        Key5 => '5',
+        Key6 => '6',
+        Key7 => '7',
+        Key8 => '8',
+        Key9 => '9',
+        Space => ' ',
+        Period => '.',
+        Comma => ',',
+        Slash => '/',
+        Minus => '-',
+        Semicolon => ';',
+        Apostrophe => '\'',
+        _ => return None,
+    };
+    Some(if shift {
+        match c {
+            'a'..='z' => c.to_ascii_uppercase(),
+            '2' => '@',
+            '-' => '_',
+            ';' => ':',
+            '/' => '?',
+            '\'' => '"',
+            ',' => '<',
+            '.' => '>',
+            other => other,
+        }
+    } else {
+        c
+    })
+}
+
+/// Gambar layar LMS + proses input. true = tekan [MASUK DUNIA].
+#[cfg(not(target_arch = "wasm32"))]
+fn gambar_lms(lms: &mut LayarLms) -> bool {
+    lms.polled();
+    let (w, h) = (screen_width(), screen_height());
+    draw_rectangle(0.0, 0.0, w, h, Color::new(0.06, 0.04, 0.10, 1.0));
+    let pw = 620.0f32.min(w - 48.0);
+    let px = ((w - pw) / 2.0).max(24.0);
+    let mut y = 44.0f32;
+    draw_text(
+        "ENTREPRENEUR WORLD — LMS",
+        px,
+        y,
+        28.0,
+        Color::new(0.48, 0.75, 0.26, 1.0),
+    );
+    y += 40.0;
+    let mut tekan_masuk_dunia = false;
+    let klik = is_mouse_button_pressed(MouseButton::Left);
+    let (mx, my) = mouse_position();
+
+    let field = |label: &str, tampil: &str, fokus_aktif: bool, y: &mut f32| -> Rect {
+        draw_text(label, px, *y, 16.0, Color::new(0.85, 0.85, 0.92, 1.0));
+        *y += 22.0;
+        let r = Rect::new(px, *y, pw, 40.0);
+        let (isi, garis) = if fokus_aktif {
+            (
+                Color::new(0.13, 0.10, 0.22, 1.0),
+                Color::new(0.48, 0.75, 0.26, 1.0),
+            )
+        } else {
+            (
+                Color::new(0.11, 0.08, 0.18, 1.0),
+                Color::new(0.35, 0.35, 0.45, 1.0),
+            )
+        };
+        gambar_panel_bulat(r, isi, garis);
+        draw_text(tampil, r.x + 10.0, r.y + 9.0, 19.0, WHITE);
+        *y += 50.0;
+        r
+    };
+
+    match lms.fase {
+        FaseLms::Masuk => {
+            draw_text(
+                "Masuk dengan akun LMS",
+                px,
+                y,
+                24.0,
+                Color::new(0.95, 0.95, 1.0, 1.0),
+            );
+            y += 36.0;
+            lms.r_server = field("Alamat server LMS", &lms.server, lms.fokus == 0, &mut y);
+            lms.r_email = field("Email", &lms.email, lms.fokus == 1, &mut y);
+            let tutup = "*".repeat(lms.sandi.chars().count());
+            lms.r_sandi = field("Kata sandi", &tutup, lms.fokus == 2, &mut y);
+            let siap = !lms.sibuk
+                && !lms.server.is_empty()
+                && !lms.email.is_empty()
+                && !lms.sandi.is_empty();
+            lms.r_aksi = Rect::new(px, y, pw, 46.0);
+            gambar_tombol(lms.r_aksi, "MASUK", siap, Color::new(0.25, 0.5, 0.15, 1.0));
+            y += 60.0;
+            draw_text(&lms.pesan, px, y, 15.0, Color::new(1.0, 0.85, 0.5, 1.0));
+            y += 30.0;
+            draw_text(
+                "Satu akun untuk website, APK, dan EXE ini.",
+                px,
+                y,
+                14.0,
+                Color::new(0.7, 0.7, 0.8, 1.0),
+            );
+        }
+        FaseLms::Dasbor => {
+            let nama = lms
+                .dasbor
+                .as_ref()
+                .map(|d| d.nama.clone())
+                .unwrap_or_else(|| lms.email.clone());
+            draw_text(&nama, px, y, 26.0, Color::new(0.95, 0.95, 1.0, 1.0));
+            y += 36.0;
+            if let Some(d) = &lms.dasbor {
+                draw_text(
+                    &format!("Email: {}", d.email),
+                    px,
+                    y,
+                    15.0,
+                    Color::new(0.75, 0.75, 0.85, 1.0),
+                );
+                y += 24.0;
+                draw_text(
+                    &format!("EW Coin: {}", d.koin),
+                    px,
+                    y,
+                    20.0,
+                    Color::new(1.0, 0.85, 0.3, 1.0),
+                );
+                y += 30.0;
+                if d.badges.is_empty() {
+                    draw_text(
+                        "Lencana: belum ada — selesaikan misi di dunia.",
+                        px,
+                        y,
+                        15.0,
+                        Color::new(0.8, 0.8, 0.9, 1.0),
+                    );
+                    y += 24.0;
+                } else {
+                    for (judul, ruangan, hadiah) in d.badges.iter().take(4) {
+                        draw_text(
+                            &format!("LENCANA: {judul} ({ruangan}) +{hadiah} koin"),
+                            px,
+                            y,
+                            15.0,
+                            Color::new(0.55, 0.85, 0.4, 1.0),
+                        );
+                        y += 22.0;
+                    }
+                }
+                let stok: Vec<String> = [
+                    "Biji Kopi",
+                    "Kopi Sangrai",
+                    "Kain Tenun",
+                    "Kerajinan Samarinda",
+                    "Amplang Samarinda",
+                ]
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| d.inventaris[*i] > 0)
+                .map(|(i, n)| format!("{} x{}", n, d.inventaris[i]))
+                .collect();
+                if !stok.is_empty() {
+                    draw_text(
+                        &format!("Inventaris: {}", stok.join(", ")),
+                        px,
+                        y,
+                        15.0,
+                        Color::new(0.8, 0.8, 0.9, 1.0),
+                    );
+                    y += 24.0;
+                }
+                let misi = if d.misi_selesai.is_empty() {
+                    "belum ada".to_owned()
+                } else {
+                    d.misi_selesai.join(", ")
+                };
+                draw_text(
+                    &format!("Misi selesai: {misi}"),
+                    px,
+                    y,
+                    15.0,
+                    Color::new(0.8, 0.8, 0.9, 1.0),
+                );
+                y += 30.0;
+            }
+            let label_aksi = if lms.dasbor.is_some() {
+                "MASUK DUNIA"
+            } else {
+                "MASUK DUNIA (MODE OFFLINE)"
+            };
+            lms.r_aksi = Rect::new(px, y, pw, 48.0);
+            gambar_tombol(
+                lms.r_aksi,
+                label_aksi,
+                !lms.sibuk,
+                Color::new(0.25, 0.5, 0.15, 1.0),
+            );
+            y += 58.0;
+            lms.r_aksi2 = Rect::new(px, y, pw, 40.0);
+            gambar_tombol(
+                lms.r_aksi2,
+                "SINKRONKAN ULANG",
+                !lms.sibuk && !lms.token.is_empty(),
+                Color::new(0.2, 0.3, 0.5, 1.0),
+            );
+            y += 50.0;
+            lms.r_aksi3 = Rect::new(px, y, pw, 40.0);
+            gambar_tombol(
+                lms.r_aksi3,
+                "GANTI AKUN",
+                !lms.sibuk,
+                Color::new(0.35, 0.2, 0.2, 1.0),
+            );
+            y += 54.0;
+            draw_text(&lms.pesan, px, y, 15.0, Color::new(1.0, 0.85, 0.5, 1.0));
+        }
+        FaseLms::Dunia => {}
+    }
+
+    // Klik bidang / tombol.
+    if klik {
+        if lms.fase == FaseLms::Masuk {
+            if lms.r_server.contains(vec2(mx, my)) {
+                lms.fokus = 0;
+            } else if lms.r_email.contains(vec2(mx, my)) {
+                lms.fokus = 1;
+            } else if lms.r_sandi.contains(vec2(mx, my)) {
+                lms.fokus = 2;
+            } else if lms.r_aksi.contains(vec2(mx, my))
+                && !lms.sibuk
+                && !lms.email.is_empty()
+                && !lms.sandi.is_empty()
+            {
+                lms.mulai_masuk();
+            }
+        } else if lms.fase == FaseLms::Dasbor {
+            if lms.r_aksi.contains(vec2(mx, my)) && !lms.sibuk {
+                tekan_masuk_dunia = true;
+            } else if lms.r_aksi2.contains(vec2(mx, my)) && !lms.sibuk {
+                lms.mulai_kirim();
+            } else if lms.r_aksi3.contains(vec2(mx, my)) && !lms.sibuk {
+                lms_native::hapus_sesi();
+                lms.token.clear();
+                lms.dasbor = None;
+                lms.sandi.clear();
+                lms.fase = FaseLms::Masuk;
+                lms.pesan = "Sesi ditutup. Masuk dengan akun LMS.".to_owned();
+            }
+        }
+    }
+
+    // Keyboard: input teks + pintasan.
+    if lms.fase == FaseLms::Masuk {
+        let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+        if is_key_pressed(KeyCode::Tab) {
+            lms.fokus = (lms.fokus + 1) % 3;
+        }
+        if is_key_pressed(KeyCode::Backspace) {
+            match lms.fokus {
+                0 => {
+                    lms.server.pop();
+                }
+                1 => {
+                    lms.email.pop();
+                }
+                _ => {
+                    lms.sandi.pop();
+                }
+            }
+        }
+        let enter = is_key_pressed(KeyCode::Enter);
+        if enter && !lms.sibuk && !lms.email.is_empty() && !lms.sandi.is_empty() {
+            lms.mulai_masuk();
+        }
+        const KUNCI: [KeyCode; 48] = [
+            KeyCode::A,
+            KeyCode::B,
+            KeyCode::C,
+            KeyCode::D,
+            KeyCode::E,
+            KeyCode::F,
+            KeyCode::G,
+            KeyCode::H,
+            KeyCode::I,
+            KeyCode::J,
+            KeyCode::K,
+            KeyCode::L,
+            KeyCode::M,
+            KeyCode::N,
+            KeyCode::O,
+            KeyCode::P,
+            KeyCode::Q,
+            KeyCode::R,
+            KeyCode::S,
+            KeyCode::T,
+            KeyCode::U,
+            KeyCode::V,
+            KeyCode::W,
+            KeyCode::X,
+            KeyCode::Y,
+            KeyCode::Z,
+            KeyCode::Key0,
+            KeyCode::Key1,
+            KeyCode::Key2,
+            KeyCode::Key3,
+            KeyCode::Key4,
+            KeyCode::Key5,
+            KeyCode::Key6,
+            KeyCode::Key7,
+            KeyCode::Key8,
+            KeyCode::Key9,
+            KeyCode::Space,
+            KeyCode::Period,
+            KeyCode::Comma,
+            KeyCode::Slash,
+            KeyCode::Minus,
+            KeyCode::Semicolon,
+            KeyCode::Apostrophe,
+            KeyCode::LeftShift,
+            KeyCode::RightShift,
+            KeyCode::Tab,
+            KeyCode::Enter,
+            KeyCode::Backspace,
+        ];
+        for kc in KUNCI {
+            if !is_key_pressed(kc) {
+                continue;
+            }
+            let Some(c) = karakter_tekan(kc, shift) else {
+                continue;
+            };
+            let (target, batas) = match lms.fokus {
+                0 => (&mut lms.server, 80),
+                1 => (&mut lms.email, 120),
+                _ => (&mut lms.sandi, 128),
+            };
+            if target.chars().count() < batas {
+                target.push(c);
+            }
+        }
+    } else if lms.fase == FaseLms::Dasbor {
+        if is_key_pressed(KeyCode::Enter) && !lms.sibuk {
+            tekan_masuk_dunia = true;
+        }
+    }
+    tekan_masuk_dunia
+}
+
 #[macroquad::main(konfigurasi)]
 async fn main() {
     // Layar muat eksplisit satu frame sebelum generasi dunia, agar pemain
@@ -4101,6 +4692,12 @@ async fn main() {
     }
     next_frame().await;
 
+    // EXE: bila sudah ada sesi akun LMS, tanam status server (misi,
+    // avatar, koin bila lokal segar) SEBELUM dunia/ekonomi dibaca —
+    // supaya sinkron lintas perangkat sejak frame pertama.
+    #[cfg(not(target_arch = "wasm32"))]
+    lms_native::seed_awal_dari_server();
+
     // Dunia voxel mandiri: chunk meshing + atlas orisinal.
     let mut dunia_plaza = VoxelWorld::plaza();
     let mut dunia_ruangan = [
@@ -4167,6 +4764,8 @@ async fn main() {
     let mut kecepatan_y: f32 = 0.0;
     let mut di_tanah = true;
     let mut mouse_sebelum: Option<Vec2> = None;
+    #[cfg(not(target_arch = "wasm32"))]
+    let eko_fresh = muat_field(0) == -99999;
     let mut eko = Ekonomi::muat();
     let mut lokasi = Lokasi::Plaza;
     let mut posisi_plaza = pemain; // titik kembali saat keluar ruangan
@@ -4447,7 +5046,62 @@ async fn main() {
         daftar
     };
 
+    // EXE: layar masuk LMS (native saja; wasm memakai jembatan HTML).
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut layar_lms = LayarLms::baru();
+
     loop {
+        // Gate login: EXE wajib akun LMS (atau [MASUK DUNIA] setelah
+        // dasbor) sebelum dunia — tanpa mode demo terpisah.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if layar_lms.fase != FaseLms::Dunia {
+                if gambar_lms(&mut layar_lms) {
+                    if let Some(d) = &layar_lms.dasbor {
+                        lms_native::tanam_status_save(d);
+                        let mut dari_server = [false; 3];
+                        for s in &d.misi_selesai {
+                            match s.as_str() {
+                                "ide-usaha" => dari_server[0] = true,
+                                "modal-awal" => dari_server[1] = true,
+                                "tantangan-usaha" => dari_server[2] = true,
+                                _ => {}
+                            }
+                        }
+                        if dari_server[2] {
+                            dari_server[1] = true;
+                        }
+                        if dari_server[1] {
+                            dari_server[0] = true;
+                        }
+                        for i in 0..3 {
+                            if dari_server[i] {
+                                selesai[i] = true;
+                            }
+                        }
+                        simpan_misi_tersimpan(selesai);
+                        let (w, _, _) = lms_native::avatar_dari_slug(&d.avatar);
+                        let skin = lms_native::SKIN_DARI_WARNA
+                            .get(w as usize)
+                            .copied()
+                            .unwrap_or(0) as usize;
+                        pilihan_skin = PilihanSkin {
+                            impor: false,
+                            indeks: skin,
+                            model: None,
+                            npc: None,
+                        };
+                        simpan_pilihan_skin(pilihan_skin);
+                        if eko_fresh && d.koin > 0 && d.koin <= i64::from(i32::MAX) {
+                            eko.koin = d.koin as i32;
+                        }
+                    }
+                    layar_lms.fase = FaseLms::Dunia;
+                }
+                next_frame().await;
+                continue;
+            }
+        }
         nomor_frame += 1;
         let dt_mentah = get_frame_time();
         // Dt animasi selalu jalan (ter-clamp maks 0,05 dtk) walau

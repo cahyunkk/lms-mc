@@ -9,7 +9,7 @@
 !include "MUI2.nsh"
 
 !define APPNAME "Entrepreneur World"
-!define APPVER "0.13.4"
+!define APPVER "0.14.0"
 !define EXENAME "EntrepreneurWorld.exe"
 !define PUBLISHER "Mulai Usaha Samarinda"
 

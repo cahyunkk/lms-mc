@@ -45,6 +45,19 @@ cargo run --release               # = lms-server, http://127.0.0.1:3100
 
 Variabel: `PORT` (3100), `LMS_BIND` (127.0.0.1), `LMS_DB` (lms.db), `LMS_ROOT` (.), `LMS_DATA_DIR` (data/), `LMS_ENV=production`, `LMS_ADMIN_EMAIL/PASSWORD`, `LMS_TRUST_PROXY`. Daftar lengkap `.env.example` + `deploy/DEPLOY.md`. Seed demo hanya non-produksi atau `LMS_SEED_DEMO=1`. Kesehatan: `/healthz`, `/readyz`. Jangan pernah commit `.env` atau membakar rahasia ke Dockerfile.
 
+## Status unifikasi v0.14.0 (20 Des 2026)
+
+- Satu sistem: LMS + Entrepreneur World — satu server (`/api/masuk`,
+  `/api/dasbor`, `/api/avatar`, `/api/progres-game`, `/api/ringkasan-ekonomi`,
+  Bearer + cookie, tabel `inventaris`), satu akun website/APK/EXE.
+- EXE wajib login LMS: layar native di `crates/game/src/lms_native.rs`
+  (HTTP polos tanpa crate baru), gate `FaseLms` di loop utama, seed
+  server sebelum ekonomi dibaca; offline = antrean file sementara.
+- Shell APK (`app-android/www/index.html` + MainActivity proxy `/api`).
+- Uji CI: `tools/ew-unifikasi-e2e.mjs` (`UNIFIKASI_LULUS`),
+  `tools/capture-exe-uji.ps1` (`EXE_UJI_LULUS`). Jangan kembalikan
+  "mode demo lokal" di APK/EXE.
+
 ## Status Milestone 13 + patch lanjutan (v0.13.3)
 
 - `RUST-REWRITE-MILESTONE-13.md` ada dan `README.md` memuat entri M13.

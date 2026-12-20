@@ -128,9 +128,44 @@ jobs:
           path: shots/
           if-no-files-found: error
 
+  uji-exe:
+    name: uji EXE Windows (login LMS + misi + avatar)
+    needs: [uji-dan-screenshot]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unduh paket dari run sumber
+        uses: actions/download-artifact@v4
+        with:
+          name: paket-windows
+          run-id: ${{ needs.uji-dan-screenshot.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: sumber/
+      - name: Ekstrak EXE + server LMS
+        shell: pwsh
+        run: |
+          Expand-Archive -Force sumber\paket-windows\EntrepreneurWorld-App-Mandiri.zip pkg-game
+          Expand-Archive -Force sumber\paket-windows\LMS-Website-Windows.zip pkg-lms
+          if (-not (Test-Path pkg-game\EntrepreneurWorld.exe)) { throw "EXE tidak ada" }
+          if (-not (Test-Path pkg-lms\lms-server.exe)) { throw "server tidak ada" }
+      - name: "uji EXE: masuk LMS -> misi -> server -> avatar"
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 `
+            -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
+            -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
+            -KeluarDir uji-exe-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uji-exe-shots
+          path: uji-exe-shots/
+          if-no-files-found: warn
+
   rilis:
     name: susun paket + terbitkan release
-    needs: [uji-dan-screenshot]
+    needs: [uji-dan-screenshot, uji-exe]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -145,6 +180,12 @@ jobs:
         with:
           name: screenshots-paket
           path: shots/
+      - name: Unduh screenshot uji EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: uji-exe-shots
+          path: shots/exe/
+          if-no-files-found: warn
       - name: Susun berkas rilis + laporan + checksum
         env:
           GH_TOKEN: ${{ github.token }}
@@ -155,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p rilis
-          cp sumber/EntrepreneurWorld-apk/EntrepreneurWorld.apk rilis/EntrepreneurWorld-v0.13.4.apk
+          cp sumber/EntrepreneurWorld-apk/EntrepreneurWorld.apk rilis/EntrepreneurWorld-v0.14.0.apk
           cp sumber/installer-windows/Installer-Windows.zip rilis/EntrepreneurWorld-Setup-Windows.zip
           cp sumber/paket-windows/LMS-Website-Windows.zip rilis/
           cp sumber/paket-windows/EntrepreneurWorld-App-Mandiri.zip rilis/
@@ -165,7 +206,7 @@ jobs:
             --jq '.jobs[] | "| \(.name) | \(.conclusion // .status) | \(.html_url) |"' \
             > /tmp/tabel-job.md
           {
-            echo "# Laporan Test — Paket Uji v0.13.4"
+            echo "# Laporan Test — Paket Uji v0.14.0"
             echo
             echo "- Sumber build: run [${RUN_ID}](${RUN_URL})"
             echo "- Commit: \`${HEAD_SHA}\` (konten = main terbaru saat paket dibuat)"
@@ -188,6 +229,10 @@ jobs:
             echo "- Installer NSIS per-user: lulus (job exe hijau)."
             echo "- Uji LMS login → praktik → game WASM → progres (e2e): LULUS di run ini"
             echo "  (gerbang \`E2E_LULUS\` — login form, \`__ewWasmSiap\`, POST progres idempoten)."
+            echo "- Uji unifikasi (build run ini): LULUS bila gerbang \`UNIFIKASI_LULUS\` —"
+            echo "  shell login akun sama, misi di iframe, offline+flush, avatar sinkron."
+            echo "- Uji EXE Windows (run paket-uji ini): gerbang \`EXE_UJI_LULUS\` —"
+            echo "  layar MASUK LMS, misi tercatat di server, avatar ikut berubah."
             echo
             echo "## Batas kejujuran"
             echo
@@ -199,11 +244,11 @@ jobs:
           {
             echo "## Isi paket"
             echo
-            echo "- \`EntrepreneurWorld-v0.13.4.apk\` — APK Android terbaru."
+            echo "- \`EntrepreneurWorld-v0.14.0.apk\` — APK Android terbaru."
             echo "- \`EntrepreneurWorld-Setup-Windows.zip\` — Installer Windows (NSIS per-user) dibungkus ZIP."
             echo "- \`LMS-Website-Windows.zip\` — website LMS siap jalan lokal di Windows (\`lms-server.exe\` + \`static/\` + BACA-DULU)."
             echo "- \`EntrepreneurWorld-App-Mandiri.zip\` — EXE game mandiri (bonus)."
-            echo "- \`Screenshot-Uji.zip\` — desktop: spawn, pintu 1x2 (dekat + buka/tutup), papan tanda berteks, jalan/kota; HP: HUD mobile sentuh; LMS: Praktik Simulasi (login→game)."
+            echo "- \`Screenshot-Uji.zip\` — desktop: spawn, pintu 1x2 (dekat + buka/tutup), papan tanda berteks, jalan/kota; HP: HUD mobile sentuh; LMS: Praktik Simulasi (login→game).; EXE: login LMS → dasbor → misi → avatar (capture-exe-uji).""
             echo "- \`laporan-test.md\` — hasil fmt/test/clippy/build/e2e di CI."
             echo "- \`SHA256SUMS.txt\` — checksum SHA-256 semua berkas di atas."
             echo
@@ -215,9 +260,9 @@ jobs:
             echo
             echo "> **Jujur:** paket ini terbukti lolos build & uji di CI, tetapi **belum teruji di PC/Samsung Fajar**. Hasil uji di perangkat Anda tetap penentu. Tidak ada deploy ke server live."
           } > /tmp/notes.md
-          TAG="paket-uji-v0.13.4-$(date -u +%Y%m%d)-${RUN_ID}"
+          TAG="paket-uji-v0.14.0-$(date -u +%Y%m%d)-${RUN_ID}"
           gh release create "$TAG" rilis/* \
-            --title "Paket Uji v0.13.4 (build ${RUN_ID})" \
+            --title "Paket Uji v0.14.0 (build ${RUN_ID})" \
             --notes-file /tmp/notes.md \
             --target "$HEAD_SHA"
           echo "Release terbit: $TAG"

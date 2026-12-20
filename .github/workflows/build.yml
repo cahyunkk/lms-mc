@@ -1,6 +1,6 @@
 name: build
 
-# Build/bukti v0.13.4 di mesin build GitHub Actions:
+# Build/bukti v0.14.0 (unifikasi LMS + Entrepreneur World) di GitHub Actions:
 #   verify (fmt + test + clippy) -> WASM website, APK, EXE+installer, e2e LMS.
 # Tidak ada deploy; semua hasil diunduh sebagai artefak run.
 on:
@@ -242,4 +242,40 @@ jobs:
         with:
           name: e2e-screenshots
           path: uji-e2e-out/
+          if-no-files-found: warn
+
+  unifikasi:
+    name: uji unifikasi (shell login + misi + offline + avatar)
+    needs: [verify, wasm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary-pack (asset bawaan)
+        run: bash binary-pack/restore-binary.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-wasm
+          path: static/game
+      - name: Build server LMS (debug)
+        run: cargo build -p lms-server
+      - name: "uji unifikasi: login shell -> misi -> offline -> flush -> avatar"
+        # Script menjalankan sendiri server LMS (PORT 3211) supaya bisa
+        # dimatikan untuk membuktikan antrean offline lalu di-flush.
+        run: timeout 600 node tools/ew-unifikasi-e2e.mjs uji-unifikasi
+      - name: Log server unifikasi
+        if: always()
+        run: tail -n 200 lms-unifikasi.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uji-unifikasi
+          path: uji-unifikasi/
           if-no-files-found: warn

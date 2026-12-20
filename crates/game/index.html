@@ -19,7 +19,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <body>
 <div id="ew-overlay" role="status" aria-live="polite"><div class="kotak">
 <h1>ENTREPRENEUR WORLD</h1>
-<p id="ew-overlay-teks">Memuat kota Samarinda, NPC, dan misi...<br>Tanpa akun Minecraft. Cukup akun LMS / mode demo lokal.</p>
+<p id="ew-overlay-teks">Memuat kota Samarinda, NPC, dan misi...<br>Satu akun LMS untuk website, APK, dan EXE — progres tersinkron ke server LMS.</p>
 <button id="ew-coba-lagi" type="button">COBA LAGI</button>
 </div></div>
 <div id="ew-status">Klik/ketuk game dulu agar keyboard aktif.</div>
@@ -226,29 +226,62 @@ function ewMuatMisi() {
   try { window.localStorage.setItem(EW_KUNCI_MISI, JSON.stringify(hasil)); } catch (e) {}
   return hasil;
 }
+// --- Basis API + token lintas-perangkat (website, APK, EXE) ---
+// ?api=<url> menunjuk basis server LMS bila halaman ini TIDAK berada
+// di origin server (shell APK memakai proxy aset; harness uji memakai
+// basis absolut). Tanpa param: same-origin seperti biasa.
+var EW_API_BASE = (function () {
+  var api = EW_PARAMS.get("api");
+  return typeof api === "string" && /^https?:\/\//.test(api)
+    ? api.replace(/\/+$/, "") : "";
+})();
+// Token sesi dari shell aplikasi — SATU akun dengan website (tabel
+// sesi yang sama di server). Disimpan per namespace pengguna; website
+// tanpa shell cukup memakai cookie.
+function ewToken() {
+  try {
+    var t = window.localStorage.getItem(ewKunci("ew-token"));
+    return t && /^[A-Za-z0-9-]{8,80}$/.test(t) ? t : null;
+  } catch (e) { return null; }
+}
+function ewB64(teks) {
+  return btoa(unescape(encodeURIComponent(teks)));
+}
+// Mode proxy APK: body POST dipindah ke header X-EW-Body karena
+// shouldInterceptRequest WebView hanya bisa membaca header, bukan body.
+function ewProxyAplikasi() {
+  return window.location.hostname === "appassets.androidplatform.net";
+}
+function ewApiFetch(path, obj) {
+  var url = EW_API_BASE + path;
+  var headers = {"Content-Type": "application/json", "X-EW-Event": "1"};
+  var token = ewToken();
+  if (token) { headers["Authorization"] = "Bearer " + token; }
+  var opt = {method: "POST", headers: headers};
+  if (ewProxyAplikasi()) {
+    headers["X-EW-Body"] = ewB64(JSON.stringify(obj));
+  } else {
+    opt.body = JSON.stringify(obj);
+    opt.credentials = "same-origin";
+  }
+  return fetch(url, opt);
+}
 function ewAntre() { return ewBacaArray(EW_KUNCI_ANTRE) || []; }
 function ewSimpanAntre(antre) {
   try { window.localStorage.setItem(EW_KUNCI_ANTRE, JSON.stringify(antre.slice(-20))); } catch (e) {}
 }
 var ewSedangKirim = false;
+// Antrean offline sementara: disimpan di perangkat, dikirim ulang
+// saat online/timeout — berlaku untuk website, APK, dan EXE (shell).
 function ewKirimAntre() {
   if (ewSedangKirim) { return; }
   var antre = ewAntre();
   if (!antre.length) { return; }
-  if (window.location.hostname === "appassets.androidplatform.net") {
-    // APK demo lokal: tidak ada server LMS di host virtual asset.
-    ewStatus("Mode demo lokal APK: progres tersimpan di HP ini.");
-    return;
-  }
   ewSedangKirim = true;
   var item = antre[0];
   ewStatus("Menyinkronkan misi ke LMS...");
-  fetch("/api/progres-game", {
-    method: "POST",
-    headers: {"Content-Type": "application/json", "X-EW-Event": "1"},
-    credentials: "same-origin",
-    body: JSON.stringify({misi: item.misi, event_id: item.event_id})
-  }).then(function(res) {
+  ewApiFetch("/api/progres-game", {misi: item.misi, event_id: item.event_id})
+    .then(function(res) {
     return res.text().then(function(teks) {
       var isi = teks;
       try { isi = JSON.parse(teks); } catch (e) {}
@@ -855,13 +888,15 @@ miniquad_add_plugin({register_plugin: function(io) {
       ]));
     } catch (e) { /* localStorage tidak tersedia: status in-memory saja */ }
   };
-  io.env.ew_kirim_ringkasan = function(penghitungEvent, koin, nilaiUsaha, harianSelesai) {
+  io.env.ew_kirim_ringkasan = function(penghitungEvent, koin, nilaiUsaha, harianSelesai,
+      inv0, inv1, inv2, inv3, inv4) {
     var pesan = {
       tipe: "ringkasan-ekonomi",
       event_id: "ekonomi-" + penghitungEvent,
       koin: koin,
       nilai_usaha: nilaiUsaha,
-      misi_harian_selesai: !!harianSelesai
+      misi_harian_selesai: !!harianSelesai,
+      inventaris: [inv0 | 0, inv1 | 0, inv2 | 0, inv3 | 0, inv4 | 0]
     };
     window.__ewEkonomi = pesan;
     if (window.parent && window.parent !== window) {

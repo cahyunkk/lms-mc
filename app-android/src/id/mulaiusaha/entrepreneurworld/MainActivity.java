@@ -5,10 +5,12 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -25,13 +27,17 @@ import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Entrepreneur World Android: shell LMS demo lokal + game WASM yang sama
- * dengan versi web/EXE. Tanpa akun Minecraft.
+ * Entrepreneur World Android: shell LMS + game WASM yang sama dengan
+ * versi web/EXE — SATU akun, SATU server. Login, dasbor ringkas, dan
+ * sinkron progres lewat server LMS (bukan mode demo lokal).
  *
  * Asset TIDAK dimuat dari file:///android_asset: fetch() di WebView
  * menolak skema file ("URL scheme file is not supported"), sehingga
@@ -41,8 +47,13 @@ import java.util.Map;
  * lewat shouldInterceptRequest (pola WebViewAssetLoader, tanpa
  * dependensi AndroidX), dengan MIME application/wasm agar
  * WebAssembly.compileStreaming di mq_js_bundle diterima. Origin https
- * yang stabil juga membuat localStorage/IndexedDB (progres demo,
+ * yang stabil juga membuat localStorage (token sesi, antrean offline,
  * cache asset/skin lokal) bekerja normal.
+ *
+ * API /api/* dari halaman appassets DIPROXY ke server LMS yang
+ * dikonfigurasi (EWApp.setServer): shouldInterceptRequest tidak bisa
+ * membaca body POST, jadi shell mengirim body lewat header X-EW-Body
+ * (base64) yang diteruskan sebagai body JSON asli.
  */
 public class MainActivity extends Activity {
     private static final String TAG = "EntrepreneurWorld";
@@ -53,11 +64,15 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> berkasCallback;
     private boolean halamanGalat;
+    /** Alamat server LMS (satu-satunya sumber login/progres HP ini). */
+    private String serverLms;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        serverLms = getSharedPreferences("ew-lms", MODE_PRIVATE)
+                .getString("server", "http://10.0.2.2:3100");
         try {
             web = new WebView(this);
         } catch (Throwable t) {
@@ -90,7 +105,13 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(
                     WebView view, WebResourceRequest request) {
-                return sajikanAsset(request.getUrl());
+                Uri u = request.getUrl();
+                String p = u.getPath() == null ? "" : u.getPath();
+                if (HOST_ASSET.equals(u.getHost()) && p.startsWith("/api/")) {
+                    // API LMS -> proxy ke server yang dikonfigurasi.
+                    return proxyApiLms(request);
+                }
+                return sajikanAsset(u);
             }
 
             @Override
@@ -182,11 +203,29 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        web.addJavascriptInterface(new EWAplikasi(), "EWApp");
         sembunyiBar();
         if (savedInstanceState == null) {
             web.loadUrl(URL_AWAL);
         } else {
             web.restoreState(savedInstanceState);
+        }
+    }
+
+    /** Jembatan JS <-> Java: alamat server LMS diatur dari shell. */
+    public class EWAplikasi {
+        @JavascriptInterface
+        public void setServer(String url) {
+            if (url == null) return;
+            serverLms = url.trim();
+            getSharedPreferences("ew-lms", MODE_PRIVATE)
+                    .edit().putString("server", serverLms).apply();
+            Log.i(TAG, "Server LMS diatur: " + serverLms);
+        }
+
+        @JavascriptInterface
+        public String getServer() {
+            return serverLms == null ? "" : serverLms;
         }
     }
 
@@ -222,6 +261,87 @@ public class MainActivity extends Activity {
         return new WebResourceResponse("text/plain", "UTF-8", kode,
                 kode == 404 ? "Not Found" : "Forbidden", header,
                 new ByteArrayInputStream(pesan.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Lookup header case-insensitive (WebView memakai casing kirim). */
+    private static String cariHeader(Map<String, String> hdr, String nama) {
+        if (hdr == null) return null;
+        for (Map.Entry<String, String> e : hdr.entrySet()) {
+            if (nama.equalsIgnoreCase(e.getKey())) return e.getValue();
+        }
+        return null;
+    }
+
+    private static WebResourceResponse jsonLms(int kode, String isi) {
+        Map<String, String> header = new HashMap<>();
+        header.put("Cache-Control", "no-store");
+        return new WebResourceResponse("application/json", "UTF-8", kode,
+                kode >= 500 ? "Bad Gateway" : "OK", header,
+                new ByteArrayInputStream(isi.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /**
+     * Proxy /api/* ke server LMS (http). Body POST datang dari shell
+     * lewat header X-EW-Body (base64) karena shouldInterceptRequest
+     * tidak bisa membaca body. Galat koneksi ->502 JSON supaya antrean
+     * offline di shell menyimpan progres dan mencoba lagi nanti.
+     */
+    private WebResourceResponse proxyApiLms(WebResourceRequest request) {
+        String dasar = serverLms == null ? "" : serverLms.trim();
+        if (dasar.isEmpty() || !dasar.startsWith("http")) {
+            return jsonLms(502, "{\"ok\":false,\"pesan\":\"Alamat server LMS belum diisi.\"}");
+        }
+        Uri uri = request.getUrl();
+        String target = dasar + uri.getEncodedPath()
+                + (uri.getEncodedQuery() != null ? "?" + uri.getEncodedQuery() : "");
+        try {
+            HttpURLConnection k = (HttpURLConnection) new URL(target).openConnection();
+            k.setConnectTimeout(6000);
+            k.setReadTimeout(12000);
+            k.setRequestMethod(request.getMethod());
+            Map<String, String> hdr = request.getRequestHeaders();
+            String otorisasi = cariHeader(hdr, "Authorization");
+            String event = cariHeader(hdr, "X-EW-Event");
+            String isiB64 = cariHeader(hdr, "X-EW-Body");
+            String konten = cariHeader(hdr, "Content-Type");
+            if (otorisasi != null) k.setRequestProperty("Authorization", otorisasi);
+            if (event != null) k.setRequestProperty("X-EW-Event", event);
+            if (isiB64 != null && !isiB64.isEmpty()) {
+                byte[] body = Base64.decode(isiB64, Base64.NO_WRAP);
+                k.setDoOutput(true);
+                k.setRequestProperty("Content-Type",
+                        konten != null ? konten : "application/json");
+                try (OutputStream os = k.getOutputStream()) {
+                    os.write(body);
+                }
+            } else if (konten != null && !"GET".equalsIgnoreCase(request.getMethod())) {
+                k.setRequestProperty("Content-Type", konten);
+            }
+            int status = k.getResponseCode();
+            InputStream aliran = status >= 400 ? k.getErrorStream() : k.getInputStream();
+            if (aliran == null) aliran = new ByteArrayInputStream(new byte[0]);
+            String mime = k.getContentType();
+            String mimeUtama = "application/json";
+            String encoding = "UTF-8";
+            if (mime != null) {
+                String[] bagian = mime.split(";");
+                mimeUtama = bagian[0].trim();
+                for (String b : bagian) {
+                    b = b.trim();
+                    if (b.startsWith("charset=")) encoding = b.substring(8);
+                }
+            }
+            Map<String, String> respHeader = new HashMap<>();
+            respHeader.put("Cache-Control", "no-store");
+            Log.i(TAG, "API " + request.getMethod() + " " + uri.getPath()
+                    + " -> " + status + " (" + dasar + ")");
+            return new WebResourceResponse(mimeUtama, encoding, status,
+                    k.getResponseMessage(), respHeader, aliran);
+        } catch (IOException e) {
+            Log.w(TAG, "Proxy API gagal: " + e.getMessage());
+            return jsonLms(502, "{\"ok\":false,\"pesan\":\"Server LMS tidak terjangkau: "
+                    + String.valueOf(e.getMessage()).replace('"', '\'') + "\"}");
+        }
     }
 
     private static String mimeUntuk(String nama) {
