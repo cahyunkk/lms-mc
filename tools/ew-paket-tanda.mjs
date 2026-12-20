@@ -18,12 +18,14 @@ const { shot, keyDown, keyUp, tap, load, base, close } = await launch({
   windowSize: '1280,720',
 });
 
-const YAW = 1.9; // rad/dtk
-const DERAJAT_PER_MS = YAW / 57.2957795 / 1000;
+const YAW = 1.9; // rad/dtk (engine: sudut_target ±= 1.9 * dt)
+// rad/dtk → derajat/ms: kalikan 180/π (lihat catatan di ew-bukti-pintu).
+const DERAJAT_PER_MS = (YAW * 180) / Math.PI / 1000;
 let yaw = 0; // derajat
 
 async function tahan(code, keyName, ms) {
-  ms = Math.max(80, Math.round(ms));
+  // Batas15 dtk per putaran (putaran sah terpanjang 180° ≈1,65 dtk).
+  ms = Math.min(15000, Math.max(80, Math.round(ms)));
   await keyDown(code, keyName);
   await sleep(ms);
   await keyUp(code, keyName);
