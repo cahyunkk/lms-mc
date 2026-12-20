@@ -19,7 +19,7 @@ InstallDir "$LOCALAPPDATA\Programs\EntrepreneurWorld"
 InstallDirRegKey HKCU "Software\${APPNAME}" "InstallDir"
 RequestExecutionLevel user
 Unicode true
-SetCompressor /SOLID lz4
+SetCompressor /SOLID lzma
 
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
