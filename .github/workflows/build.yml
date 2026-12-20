@@ -59,6 +59,9 @@ jobs:
           key: wasm
       - name: ./build-game.sh
         run: ./build-game.sh
+      - name: Anotasi SHA-256 game.wasm
+        run: |
+          echo "::notice title=SHA256 game.wasm::$(sha256sum static/game/game.wasm | cut -d' ' -f1) ($(stat -c%s static/game/game.wasm) byte)"
       - uses: actions/upload-artifact@v4
         with:
           name: game-wasm
@@ -91,6 +94,9 @@ jobs:
             "platforms;android-35" "build-tools;35.0.0"
       - name: Build APK (build-apk.sh)
         run: ANDROID_SDK="$ANDROID_HOME" bash app-android/build-apk.sh
+      - name: Anotasi SHA-256 APK
+        run: |
+          echo "::notice title=SHA256 EntrepreneurWorld.apk::$(sha256sum dist-app/EntrepreneurWorld.apk | cut -d' ' -f1) ($(stat -c%s dist-app/EntrepreneurWorld.apk) byte)"
       - uses: actions/upload-artifact@v4
         with:
           name: EntrepreneurWorld-apk
@@ -104,7 +110,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Restore binary-pack (asset bawaan)
-        run: bash binary-pack/restore-binary.sh
+        shell: pwsh
+        run: |
+          try {
+            & .\binary-pack\restore-binary.ps1
+          } catch {
+            Write-Host "::error::Restore binary-pack gagal: $_"
+            exit 1
+          }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -136,10 +149,11 @@ jobs:
           )
           $baris = $berkas | ForEach-Object {
             $h = (Get-FileHash -Algorithm SHA256 $_).Hash.ToLower()
-            "$h  $(Split-Path $_ -Leaf)"
+            $n = Split-Path $_ -Leaf
+            Write-Host "::notice title=SHA256 $n::$h"
+            "$h  $n"
           }
           $baris | Set-Content -Encoding ascii dist-app\SHA256SUMS.txt
-          $baris | ForEach-Object { Write-Output "SHA256 $_" }
       - name: Upload paket utama
         uses: actions/upload-artifact@v4
         with:
@@ -160,7 +174,7 @@ jobs:
           Copy-Item pkg\inst\EntrepreneurWorld-Installer.exe dist-app\
           Compress-Archive -Force -Path dist-app\EntrepreneurWorld-Installer.exe, app-windows\BACA-DULU.txt -DestinationPath dist-app\Installer-Windows.zip
           $h = (Get-FileHash -Algorithm SHA256 dist-app\Installer-Windows.zip).Hash.ToLower()
-          Write-Output "SHA256 $h  Installer-Windows.zip"
+          Write-Host "::notice title=SHA256 Installer-Windows.zip::$h"
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:

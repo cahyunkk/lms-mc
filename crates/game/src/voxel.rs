@@ -635,6 +635,45 @@ struct ChunkMesh {
     muka: usize,
 }
 
+/// Arah hadap daun pintu (sisi muka depan, tempat penghadap berdiri).
+/// Setara blokstate `facing` Minecraft: north/south/east/west.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArahPintu {
+    Utara,
+    Selatan,
+    Timur,
+    Barat,
+}
+
+/// Sisi engsel daun pintu (setara `hinge` left/right Minecraft),
+/// dihitung dari sudut pandang penghadap yang menatap muka depan
+/// pintu: Kiri = tepi kiri penghadap, Kanan = tepi kanannya.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EngselPintu {
+    Kiri,
+    Kanan,
+}
+
+/// Blokstate pintu yang tidak muat di enum `Block`: arah hadap +
+/// engsel. Status buka/tutup tetap dari varian blok (Door/DoorClosed),
+/// sama seperti open=true/false dipisah dari facing/hinge di Minecraft.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct StatePintu {
+    pub hadap: ArahPintu,
+    pub engsel: EngselPintu,
+}
+
+impl Default for StatePintu {
+    /// Default: menghadap selatan (fasad bangunan kota) + engsel kiri,
+    /// dipakai untuk daun yang ditaruh manual (uji) tanpa pendaftaran.
+    fn default() -> Self {
+        Self {
+            hadap: ArahPintu::Selatan,
+            engsel: EngselPintu::Kiri,
+        }
+    }
+}
+
 /// Dunia voxel: grid blok + cache mesh chunk (streaming/lazy meshing
 /// Milestone 11C: chunk hanya dimesh saat dekat pemain/fast travel,
 /// bukan 256 chunk sekaligus di awal).
@@ -663,13 +702,16 @@ pub struct VoxelWorld {
     chunk_total: usize,
     /// Bangunan/lapak/gedung yang dibangun generasi dunia.
     pub jumlah_bangunan: usize,
-    /// Bangunan berpintu bukaan 2 blok yang bisa dimasuki (M12).
+    /// Bangunan berpintu daun 1x2 yang bisa dimasuki (M12).
     pub jumlah_pintu: usize,
     /// Bangunan berinterior berfungsi (lantai/meja/rak/lampu, M12).
     pub jumlah_interior: usize,
-    /// Posisi bukaan pintu (x kiri bukaan, z fasad) semua bangunan,
+    /// Posisi bukaan pintu (x kolom pintu, z fasad) semua bangunan,
     /// untuk membersihkan jalur masuk + uji + ikon peta.
     pintu_bangunan: Vec<(i32, i32)>,
+    /// Blokstate pintu (facing + hinge) per sel daun. Sel tanpa entri
+    /// memakai `StatePintu::default()` (Selatan + Kiri).
+    pintu_state: HashMap<(i32, i32, i32), StatePintu>,
     /// Sel dek/rel/tangga jembatan yang disengaja di koridor jalan.
     sel_jembatan: std::collections::HashSet<(i32, i32, i32)>,
     /// Jumlah muka pada chunk yang saat ini termesh di cache.
@@ -919,6 +961,7 @@ impl VoxelWorld {
             jumlah_pintu: 0,
             jumlah_interior: 0,
             pintu_bangunan: Vec::new(),
+            pintu_state: HashMap::new(),
             sel_jembatan: std::collections::HashSet::new(),
             jumlah_muka: 0,
             jumlah_chunk: 0,
@@ -962,6 +1005,11 @@ impl VoxelWorld {
     fn taruh(&mut self, x: i32, y: i32, z: i32, blok: Block) {
         if let Some(i) = self.indeks(x, y, z) {
             self.blok[i] = blok;
+            if !blok.daun_pintu() {
+                // Menimpa daun pintu dengan blok lain: entri state
+                // facing/hinge ikut dibuang supaya tidak menumpuk.
+                self.pintu_state.remove(&(x, y, z));
+            }
         }
     }
 
@@ -997,27 +1045,60 @@ impl VoxelWorld {
     /// Kotak daun pintu di posisi (x,y,z) dalam koordinat dunia.
     /// Dipakai bersama oleh meshing dan collision supaya bentuk yang
     /// dilihat sama dengan yang menahan pemain.
+    ///
+    /// Mengikuti parameter pintu Minecraft (ketebalan 3/16):
+    /// - Tertutup: panel menempel di sisi sel sesuai `facing`, muka
+    ///   depannya rata dengan bidang dinding (seperti daun terpasang).
+    /// - Terbuka: panel berputar 90° ke tepi `hinge` dan membentang
+    ///   penuh sepanjang kedalaman sel, menempel ke ambang sisi engsel.
     fn kotak_daun_pintu(&self, x: i32, y: i32, z: i32, terbuka: bool) -> [[f32; 2]; 3] {
         const TEBAL: f32 = 3.0 / 16.0; // ketebalan daun pintu Minecraft
         let (x0, x1) = (x as f32, x as f32 + 1.0);
         let (y0, y1) = (y as f32, y as f32 + 1.0);
         let (z0, z1) = (z as f32, z as f32 + 1.0);
+        let state = self.state_pintu(x, y, z);
         if terbuka {
-            // Engsel: kolom kiri bukaan memakai tepi kirinya, kolom
-            // kanan bukaan memakai tepi kanannya. Dikenali dari
-            // tetangga kolom yang juga daun pintu.
-            let kiri = self.blok_di(x - 1, y, z).daun_pintu();
-            let (hx0, hx1) = if kiri {
-                (x1 - TEBAL, x1)
-            } else {
-                (x0, x0 + TEBAL)
-            };
-            // Panel terbuka tetap panjang penuh 16/16 di dalam sel
-            // pintunya, rata tepi engsel (Minecraft).
-            [[hx0, hx1], [y0, y1], [z0, z1]]
+            // Strip terbuka: sisi strip = tepi engsel penghadap.
+            // Selatan+Kiri & Utara+Kanan -> tepi barat; pasangannya
+            // tepi timur. Timur/Barat memakai tepi utara/selatan.
+            match (state.hadap, state.engsel) {
+                (ArahPintu::Selatan, EngselPintu::Kiri)
+                | (ArahPintu::Utara, EngselPintu::Kanan) => [[x0, x0 + TEBAL], [y0, y1], [z0, z1]],
+                (ArahPintu::Selatan, EngselPintu::Kanan)
+                | (ArahPintu::Utara, EngselPintu::Kiri) => [[x1 - TEBAL, x1], [y0, y1], [z0, z1]],
+                (ArahPintu::Timur, EngselPintu::Kanan) | (ArahPintu::Barat, EngselPintu::Kiri) => {
+                    [[x0, x1], [y0, y1], [z0, z0 + TEBAL]]
+                }
+                (ArahPintu::Timur, EngselPintu::Kiri) | (ArahPintu::Barat, EngselPintu::Kanan) => {
+                    [[x0, x1], [y0, y1], [z1 - TEBAL, z1]]
+                }
+            }
         } else {
-            [[x0, x1], [y0, y1], [z1 - TEBAL, z1]]
+            // Tertutup: panel rata dengan muka dinding pada sisi facing.
+            match state.hadap {
+                ArahPintu::Selatan => [[x0, x1], [y0, y1], [z1 - TEBAL, z1]],
+                ArahPintu::Utara => [[x0, x1], [y0, y1], [z0, z0 + TEBAL]],
+                ArahPintu::Timur => [[x1 - TEBAL, x1], [y0, y1], [z0, z1]],
+                ArahPintu::Barat => [[x0, x0 + TEBAL], [y0, y1], [z0, z1]],
+            }
         }
+    }
+
+    /// Daftarkan/ubah blokstate pintu (facing + hinge) di sel daun.
+    /// Hanya berlaku bila selnya memang berisi daun pintu.
+    pub fn set_state_pintu(&mut self, x: i32, y: i32, z: i32, state: StatePintu) {
+        if self.blok_di(x, y, z).daun_pintu() {
+            self.pintu_state.insert((x, y, z), state);
+        }
+    }
+
+    /// Blokstate pintu di sel daun; default Selatan + engsel Kiri
+    /// bila tidak terdaftar (daun yang ditaruh manual di uji).
+    fn state_pintu(&self, x: i32, y: i32, z: i32) -> StatePintu {
+        self.pintu_state
+            .get(&(x, y, z))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// Apakah AABB pemain menembus daun pintu (tertutup/terbuka) di
@@ -1180,12 +1261,13 @@ impl VoxelWorld {
         // di sel di atas blok pagar, jadi sel bawah ikut diperiksa.
         let y0 = (kaki.y + EPS).floor() as i32 - 1;
         let y1 = (kaki.y + tinggi - EPS).floor() as i32;
-        // Panel pintu terbuka menekuk ke sel interior (z-1 dari sel
-        // pintu), jadi sel pintu di selatan AABB ikut diperiksa.
+        // Panel pintu selalu di dalam sel daunnya (tertutup rata
+        // sisi facing, terbuka strip di tepi hinge), jadi cukup sel
+        // yang disinggahi AABB yang diperiksa.
         let z_asli0 = (kaki.z - radius + EPS).floor() as i32;
         let z_asli1 = (kaki.z + radius - EPS).floor() as i32;
-        let z0 = z_asli0 - 1;
-        let z1 = z_asli1 + 1;
+        let z0 = z_asli0;
+        let z1 = z_asli1;
         for y in y0..=y1 {
             for z in z0..=z1 {
                 for x in x0..=x1 {
@@ -1715,14 +1797,15 @@ impl VoxelWorld {
         (pos, false)
     }
 
-    /// Daftar bukaan pintu bangunan (x kiri, z fasad).
+    /// Daftar bukaan pintu bangunan (x kolom pintu, z fasad).
     pub fn daftar_pintu(&self) -> &[(i32, i32)] {
         &self.pintu_bangunan
     }
 
-    /// Daun pintu di (x,y,z)? Pintu selalu 1 kolom x 3 tinggi; dari
-    /// blok mana pun di kolom itu, dasar kolom pintunya bisa ditemukan
-    /// dengan menelusuri ke bawah sampai ketemu blok bukan-pintu.
+    /// Daun pintu di (x,y,z)? Pintu selalu 1 kolom x 2 tinggi (standar
+    /// Minecraft); dari blok mana pun di kolom itu, dasar kolom
+    /// pintunya bisa ditemukan dengan menelusuri ke bawah sampai
+    /// ketemu blok bukan-pintu.
     fn kolom_pintu(&self, x: i32, y: i32, z: i32) -> Option<(i32, i32, i32)> {
         if !self.blok_di(x, y, z).daun_pintu() {
             return None;
@@ -1736,7 +1819,7 @@ impl VoxelWorld {
 
     /// Pintu terdekat dari posisi mata pemain, dipakai prompt F.
     /// Jarak dihitung sebagai jarak titik-ke-kotak kolom pintu
-    /// (x..x+1, y dasar..+3, z..z+1), bukan ke satu titik tengah daun:
+    /// (x..x+1, y dasar..+2, z..z+1), bukan ke satu titik tengah daun:
     /// pintu di teras/undakan jadi tetap terjangkau walau pemain
     /// berdiri sedikit di bawah/atasnya, sama seperti reach Minecraft.
     /// Hasilnya kolom pintu (x, y dasar, z).
@@ -1762,7 +1845,7 @@ impl VoxelWorld {
                     continue;
                 };
                 let (bx0, bx1) = (kx as f32, kx as f32 + 1.0);
-                let (by0, by1) = (y_dasar as f32, y_dasar as f32 + 3.0);
+                let (by0, by1) = (y_dasar as f32, y_dasar as f32 + 2.0);
                 let (bz0, bz1) = (kz as f32, kz as f32 + 1.0);
                 let dx_ = (bx0 - posisi.x).max(0.0).max(posisi.x - bx1);
                 let dy_ = (by0 - posisi.y).max(0.0).max(posisi.y - by1);
@@ -1784,10 +1867,10 @@ impl VoxelWorld {
     /// Buka/tutup pintu di kolom (x,y,z). Mengembalikan status baru:
     /// `true` bila sekarang terbuka.
     ///
-    /// Pintu bangunan selebar 2 kolom (pintu dobel), jadi kolom
-    /// pasangannya di x±1 ikut diubah. Ketiga daun (3 tinggi) diubah
-    /// bersama, lalu mesh chunk yang terdampak dibangun ulang supaya
-    /// perubahan langsung terlihat tanpa menunggu streaming.
+    /// Daun pintu 1 kolom x 2 tinggi (standar Minecraft): kedua sel
+    /// daun diubah bersama, lalu mesh chunk yang berisi daun dibangun
+    /// ulang supaya perubahan langsung terlihat tanpa menunggu
+    /// streaming. Blokstate facing/hinge tidak berubah saat toggle.
     pub fn toggel_pintu(&mut self, x: i32, y: i32, z: i32) -> bool {
         let Some((kx, y_dasar, kz)) = self.kolom_pintu(x, y, z) else {
             return false;
@@ -1798,34 +1881,12 @@ impl VoxelWorld {
         } else {
             Block::Door
         };
-        // Cari pasangan kolom pintu di sisi kiri/kanan pada ketinggian
-        // yang sama, supaya pintu 2 blok terbuka sebagai satu kesatuan.
-        let mut kolom = vec![kx];
-        for kandidat in [kx - 1, kx + 1] {
-            if self.blok_di(kandidat, y_dasar, kz).daun_pintu()
-                && self.blok_di(kandidat, y_dasar, kz) != baru
-            {
-                kolom.push(kandidat);
-            }
+        for ty in y_dasar..y_dasar + 2 {
+            self.taruh(kx, ty, kz, baru);
         }
-        let mut kunci_chunk: Vec<(i32, i32)> = Vec::new();
-        for kx in kolom {
-            for ty in y_dasar..y_dasar + 3 {
-                self.taruh(kx, ty, kz, baru);
-                // Daun terbuka menekuk ke dalam (-z), jadi chunk di
-                // depan dan belakang ikut dimesh ulang agar tidak ada
-                // panel sisa.
-                for dz in [-1, 0, 1] {
-                    let k = (kx.div_euclid(CHUNK), (kz + dz).div_euclid(CHUNK));
-                    if !kunci_chunk.contains(&k) {
-                        kunci_chunk.push(k);
-                    }
-                }
-            }
-        }
-        for kunci in kunci_chunk {
-            self.mesh_chunk_paksa(kunci, true);
-        }
+        // Panel pintu (tertutup/terbuka) selalu berada di dalam sel
+        // daunnya sendiri, jadi cukup chunk sel pintu yang dimesh ulang.
+        self.mesh_chunk_paksa((kx.div_euclid(CHUNK), kz.div_euclid(CHUNK)), true);
         !terbuka_sekarang
     }
 
@@ -2159,7 +2220,7 @@ impl VoxelWorld {
         self.jumlah_bangunan += 1;
         self.jumlah_pintu += 1;
         self.jumlah_interior += 1;
-        // Bukaan pintu 2 blok lebar (pintu_x..pintu_x+1) x 3 tinggi,
+        // Bukaan pintu 1 blok lebar x 2 tinggi (standar Minecraft),
         // dijepit agar selalu di dalam fasad. Milestone 12: pintu
         // 1 blok + daun pintu padat di jalur membuat karakter
         // nyangkut dan bangunan terasa tidak berpintu.
@@ -2194,8 +2255,9 @@ impl VoxelWorld {
                     let kolom_jendela = (x - x0) % 3 == 1 && !sudut;
                     let jendela =
                         (y % 3 == 1 || y % 3 == 2) && y < tinggi_dinding - 1 && kolom_jendela;
-                    let pintu = z == z1 && (x == pintu_x || x == pintu_x + 1) && y < 3;
-                    let kusen_pintu = z == z1 && (x == pintu_x - 1 || x == pintu_x + 2) && y < 3;
+                    let pintu = z == z1 && x == pintu_x && y < 2;
+                    // Kusen kayu simetris mengapit daun 1 blok.
+                    let kusen_pintu = z == z1 && (x == pintu_x - 1 || x == pintu_x + 1) && y < 3;
                     let blok = if pintu {
                         Block::Air
                     } else if sudut || kusen_pintu {
@@ -2211,7 +2273,7 @@ impl VoxelWorld {
                     };
                     self.taruh(x, y, z, blok);
                     // Daun jendela (shutter) + planter bunga di fasad depan.
-                    if z == z1 && jendela && y == 2 && (x < pintu_x - 1 || x > pintu_x + 2) {
+                    if z == z1 && jendela && y == 2 && (x < pintu_x - 1 || x > pintu_x + 1) {
                         self.taruh(x - 1, y, z + 1, Block::TrimWood);
                         self.taruh(x + 1, y, z + 1, Block::TrimWood);
                     }
@@ -2243,19 +2305,30 @@ impl VoxelWorld {
                 }
             }
         }
-        // Daun pintu 2 blok lebar × 3 tinggi tepat di bidang fasad,
-        // jadi dari luar bangunan terbaca punya pintu (Milestone 13
-        // perbaikan: sebelumnya daun pintu tersembunyi satu blok di
-        // dalam fasad, sehingga bukaan tampak lubang kosong). Blok
-        // Door tidak solid (`solid()`), jadi pemain tetap bisa masuk;
-        // kusen Log-nya sudah menjadi bingkai di kedua sisi.
-        // Daun pintu 2 blok lebar x 3 tinggi tepat di bidang fasad.
-        // Pintu lahir TERTUTUP (seperti rumah sungguhan) dan dibuka/
-        // ditutup dengan F; daunnya panel tipis, bukan tembok.
-        for dx in [pintu_x, pintu_x + 1] {
-            for y in 0..3 {
-                self.taruh(dx, y, z1, Block::DoorClosed);
-            }
+        // Daun pintu 1 blok lebar x 2 tinggi (standar Minecraft) tepat
+        // di bidang fasad, jadi dari luar bangunan terbaca punya pintu
+        // (Milestone 13 perbaikan: sebelumnya daun pintu tersembunyi
+        // satu blok di dalam fasad). Blok Door tidak solid (`solid()`),
+        // jadi pemain tetap bisa masuk; kusen Log-nya bingkai kedua
+        // sisi. Pintu lahir TERTUTUP (seperti rumah sungguhan) dan
+        // dibuka/ditutup dengan F; daunnya panel tipis, bukan tembok.
+        // Blokstate: hadap selatan (muka ke luar) + engsel kiri/kanan
+        // bergantian paritas kolom, seperti hinge Minecraft.
+        for y in 0..2 {
+            self.taruh(pintu_x, y, z1, Block::DoorClosed);
+            self.set_state_pintu(
+                pintu_x,
+                y,
+                z1,
+                StatePintu {
+                    hadap: ArahPintu::Selatan,
+                    engsel: if pintu_x % 2 == 0 {
+                        EngselPintu::Kiri
+                    } else {
+                        EngselPintu::Kanan
+                    },
+                },
+            );
         }
         self.interior_bangunan(x0, z0, x1, z1, tinggi_dinding, dinding, pintu_x);
         let awning = match dinding {
@@ -2263,22 +2336,22 @@ impl VoxelWorld {
             Block::PurpleWall => Block::AwningPurple,
             _ => Block::AwningRed,
         };
-        for dx in -1..=2 {
+        for dx in -1..=1 {
             self.taruh(pintu_x + dx, 3, z1 + 1, awning);
         }
         self.taruh(pintu_x, 4, z1 + 1, tanda);
-        self.taruh(pintu_x + 1, 4, z1 + 1, tanda);
         self.taruh(pintu_x - 2, 3, z1 + 1, Block::Lamp);
-        self.taruh(pintu_x + 3, 3, z1 + 1, Block::Lamp);
+        self.taruh(pintu_x + 2, 3, z1 + 1, Block::Lamp);
         // Keset/jalur masuk karpet + paving bebas dekorasi di depan.
         let karpet = match dinding {
             Block::TealWall => Block::CarpetTeal,
             Block::PurpleWall => Block::CarpetPurple,
             _ => Block::CarpetRed,
         };
-        for dx in [pintu_x, pintu_x + 1] {
+        for dx in pintu_x - 1..=pintu_x + 1 {
             // Keset karpet = lapisan 1/16 di atas path (y=0), bukan
             // menggantikan blok lantai (akan jadi lubang 15/16).
+            // Lebar 3 menjaga simetri terhadap daun 1 blok.
             self.taruh(dx, -1, z1 + 1, Block::Path);
             self.taruh(dx, 0, z1 + 1, karpet);
             self.taruh(dx, -1, z1 + 2, Block::Path);
@@ -2357,7 +2430,7 @@ impl VoxelWorld {
                     Block::Planks
                 };
                 self.taruh(x, -1, z, blok);
-                if x == pintu_x || x == pintu_x + 1 {
+                if x == pintu_x {
                     self.taruh(x, 0, z, karpet);
                 }
             }
@@ -2466,6 +2539,12 @@ impl VoxelWorld {
         for (px, pz) in pintu {
             for dx in [px, px + 1] {
                 for dz in -1..=3 {
+                    // Baris fasad (dz=0): hanya daun pintu/kusen/dinding
+                    // yang ada di sini — daun tidak boleh dibersihkan
+                    // dan kusen Log di kolom pintu+1 wajib bertahan.
+                    if dz == 0 {
+                        continue;
+                    }
                     for y in 0..=3 {
                         let blok = self.blok_di(dx, y, pz + dz);
                         if matches!(
@@ -2512,15 +2591,23 @@ impl VoxelWorld {
     fn pasang_daun_pintu(&mut self) {
         let pintu = self.pintu_bangunan.clone();
         for (px, pz) in pintu {
-            for dx in [px, px + 1] {
-                if di_jalan(dx, pz) {
-                    continue;
+            if di_jalan(px, pz) {
+                continue;
+            }
+            let state = StatePintu {
+                hadap: ArahPintu::Selatan,
+                engsel: if px % 2 == 0 {
+                    EngselPintu::Kiri
+                } else {
+                    EngselPintu::Kanan
+                },
+            };
+            for y in 0..2 {
+                if !self.blok_di(px, y, pz).daun_pintu() {
+                    self.taruh(px, y, pz, Block::DoorClosed);
                 }
-                for y in 0..3 {
-                    if !self.blok_di(dx, y, pz).daun_pintu() {
-                        self.taruh(dx, y, pz, Block::DoorClosed);
-                    }
-                }
+                // Daun lama maupun baru selalu punya state facing/hinge.
+                self.set_state_pintu(px, y, pz, state);
             }
         }
     }
@@ -2832,15 +2919,17 @@ impl VoxelWorld {
     fn gudang(&mut self, x0: i32, z0: i32, x1: i32, z1: i32, dinding: Block, atap: Block) {
         let pintu_x = (x0 + x1) / 2;
         self.bangunan_tinggi(x0, z0, x1, z1, 6, dinding, atap, pintu_x, Block::Sign);
-        // Bukaan pintu bongkar-muat besar 4x3 + rel atas trim.
+        // Bukaan pintu bongkar-muat besar 3x3 + rel atas trim;
+        // pasang_daun_pintu memulihkan daun 1x2 di kolom tengah,
+        // jadi hasil akhirnya daun di tengah lubang lebar simetris.
         for y in 0..3 {
-            for x in pintu_x - 1..=pintu_x + 2 {
+            for x in pintu_x - 1..=pintu_x + 1 {
                 self.taruh(x, y, z1, Block::Air);
             }
         }
         self.isi_kotak(
             ivec3(pintu_x - 2, 3, z1),
-            ivec3(pintu_x + 3, 3, z1),
+            ivec3(pintu_x + 2, 3, z1),
             Block::TrimWood,
         );
         // Dermaga muat papan + tumpukan peti/tong/jerami di depan.
@@ -4274,21 +4363,22 @@ impl VoxelWorld {
     /// Daun pintu sebagai panel tipis (bukan kubus penuh), supaya
     /// pintu terbaca sebagai pintu dan bukan tambalan dinding.
     ///
-    /// - Tertutup: panel 3/16 blok tepat di bidang fasad, menutup
-    ///   bukaan. Blok `DoorClosed` ikut menghalangi pemain.
-    /// - Terbuka: panel 3/16 blok berengsel di tepi luar kolom dan
-    ///   menekuk ke dalam bangunan (-z), jadi bukaan benar-benar
-    ///   kosong seperti pintu Minecraft yang dibuka 90 derajat.
+    /// - Tertutup: panel 3/16 blok di sisi sel sesuai blokstate
+    ///   `facing`, menutup bukaan. Blok `DoorClosed` ikut menghalangi
+    ///   pemain lewat shape tipis ini.
+    /// - Terbuka: panel 3/16 blok berengsel di tepi `hinge`, membentang
+    ///   penuh sepanjang kedalaman sel, jadi bukaan benar-benar kosong
+    ///   seperti pintu Minecraft yang dibuka 90 derajat.
     ///
-    /// Tekstur memakai tile pintu (44 = `oak_door_bottom`).
+    /// Tekstur memakai tile pintu: 44 = `oak_door_bottom` (bawah),
+    /// 64 = `oak_door_top` (atas) — split per separuh seperti MC.
     fn tambah_daun_pintu(&self, entri: &mut BufferChunk, x: i32, y: i32, z: i32, terbuka: bool) {
         let kotak = self.kotak_daun_pintu(x, y, z, terbuka);
-        // Tekstur atas/bawah terpisah seperti Minecraft: segmen
-        // teratas kolom memakai tile 64 (oak_door_top), segmen di
-        // bawahnya tile 44 (oak_door_bottom). Pintu kota ini 3 blok
-        // tinggi (custom), jadi segmen tengah mengulang tile bawah.
+        // Tekstur atas/bawah terpisah seperti Minecraft: sel atas
+        // kolom (y - dasar >= 1) memakai tile 64 (oak_door_top),
+        // sel bawah tile 44 (oak_door_bottom). Pintu 2 blok tinggi.
         let y_dasar = self.kolom_pintu(x, y, z).map_or(y, |(_, yd, _)| yd);
-        let tile = if y - y_dasar >= 2 { 64 } else { 44 };
+        let tile = if y - y_dasar >= 1 { 64 } else { 44 };
         // Jenis shader 4 = cutout tanpa goyang: lubang jendela pada
         // tekstur pintu lokal pengguna benar-benar dibuang (alpha
         // test), bukan jadi kotak hitam opak.
@@ -5911,11 +6001,11 @@ mod uji {
             "daun pintu tidak menghasilkan muka: {}",
             w.jumlah_muka
         );
-        // Tiga daun bertumpuk (tinggi pintu 3 blok) = 18 muka.
+        // Dua daun bertumpuk (tinggi pintu standar Minecraft 2 blok)
+        // = 12 muka.
         w.taruh(2, 3, 2, Block::Door);
-        w.taruh(2, 4, 2, Block::Door);
         w.bangun_mesh();
-        assert_eq!(w.jumlah_muka, 18, "daun pintu 3 tinggi: {}", w.jumlah_muka);
+        assert_eq!(w.jumlah_muka, 12, "daun pintu 2 tinggi: {}", w.jumlah_muka);
         // Pintu tidak menutup jalur walau tergambar.
         assert!(!Block::Door.solid());
         assert!(!Block::Door.opaque());
@@ -5974,13 +6064,13 @@ mod uji {
     fn pintu_bisa_dibuka_dan_ditutup_dengan_f() {
         // Keluhan pengguna: "interaksi buka tutup pintu nggak ada".
         let mut w = dunia_kecil();
-        // Kolom pintu 3 tinggi di bidang fasad z=3, dibingkai kusen.
-        for y in 0..3 {
+        // Kolom pintu 1x2 (standar Minecraft) di bidang fasad z=3.
+        for y in 0..2 {
             w.taruh(2, y, 3, Block::DoorClosed);
         }
         w.bangun_mesh();
         // Pintu lahir tertutup: kolom pintu utuh & menahan pemain.
-        for y in 0..3 {
+        for y in 0..2 {
             assert_eq!(w.blok_di(2, y, 3), Block::DoorClosed);
         }
         let tengah_panel = vec3(2.5, 0.0, 3.9);
@@ -5996,7 +6086,7 @@ mod uji {
 
         // Buka lewat API yang sama dengan tombol F.
         assert!(w.toggel_pintu(2, 0, 3), "toggel pertama harus membuka");
-        for y in 0..3 {
+        for y in 0..2 {
             assert_eq!(w.blok_di(2, y, 3), Block::Door, "daun y={y} belum terbuka");
         }
         assert!(
@@ -6015,12 +6105,113 @@ mod uji {
             w.toggel_pintu(2, 0, 3);
             w.toggel_pintu(2, 0, 3);
         }
-        for y in 0..3 {
+        for y in 0..2 {
             assert_eq!(w.blok_di(2, y, 3), Block::DoorClosed, "status y={y} goyah");
         }
 
         // Blok bukan pintu tidak bisa di-toggle (tidak mengubah apa pun).
         assert!(!w.toggel_pintu(0, 0, 0));
+    }
+
+    #[test]
+    fn pintu_facing_dan_engsel_mengikuti_minecraft() {
+        // Blokstate pintu: hadap (facing) menentukan sisi panel
+        // tertutup (muka depan rata dengan dinding), engsel (hinge)
+        // menentukan sisi strip terbuka. Semua kombinasi 4 arah x
+        // 2 engsel diuji terhadap kotak collision/meshing yang sama.
+        let mut w = dunia_kecil();
+        w.taruh(2, 0, 3, Block::DoorClosed);
+        const T: f32 = 3.0 / 16.0;
+        let kasus = [
+            // (hadap, engsel, kotak tertutup, kotak terbuka)
+            (
+                ArahPintu::Selatan,
+                EngselPintu::Kiri,
+                [[2.0, 3.0], [0.0, 1.0], [4.0 - T, 4.0]],
+                [[2.0, 2.0 + T], [0.0, 1.0], [3.0, 4.0]],
+            ),
+            (
+                ArahPintu::Selatan,
+                EngselPintu::Kanan,
+                [[2.0, 3.0], [0.0, 1.0], [4.0 - T, 4.0]],
+                [[3.0 - T, 3.0], [0.0, 1.0], [3.0, 4.0]],
+            ),
+            (
+                ArahPintu::Utara,
+                EngselPintu::Kiri,
+                [[2.0, 3.0], [0.0, 1.0], [3.0, 3.0 + T]],
+                [[3.0 - T, 3.0], [0.0, 1.0], [3.0, 4.0]],
+            ),
+            (
+                ArahPintu::Utara,
+                EngselPintu::Kanan,
+                [[2.0, 3.0], [0.0, 1.0], [3.0, 3.0 + T]],
+                [[2.0, 2.0 + T], [0.0, 1.0], [3.0, 4.0]],
+            ),
+            (
+                ArahPintu::Timur,
+                EngselPintu::Kiri,
+                [[3.0 - T, 3.0], [0.0, 1.0], [3.0, 4.0]],
+                [[2.0, 3.0], [0.0, 1.0], [4.0 - T, 4.0]],
+            ),
+            (
+                ArahPintu::Timur,
+                EngselPintu::Kanan,
+                [[3.0 - T, 3.0], [0.0, 1.0], [3.0, 4.0]],
+                [[2.0, 3.0], [0.0, 1.0], [3.0, 3.0 + T]],
+            ),
+            (
+                ArahPintu::Barat,
+                EngselPintu::Kiri,
+                [[2.0, 2.0 + T], [0.0, 1.0], [3.0, 4.0]],
+                [[2.0, 3.0], [0.0, 1.0], [3.0, 3.0 + T]],
+            ),
+            (
+                ArahPintu::Barat,
+                EngselPintu::Kanan,
+                [[2.0, 2.0 + T], [0.0, 1.0], [3.0, 4.0]],
+                [[2.0, 3.0], [0.0, 1.0], [4.0 - T, 4.0]],
+            ),
+        ];
+        for (hadap, engsel, tertutup, terbuka) in kasus {
+            w.set_state_pintu(2, 0, 3, StatePintu { hadap, engsel });
+            let tutup = w.kotak_daun_pintu(2, 0, 3, false);
+            let buka = w.kotak_daun_pintu(2, 0, 3, true);
+            assert_eq!(tutup, tertutup, "tertutup {hadap:?}/{engsel:?}: {tutup:?}");
+            assert_eq!(buka, terbuka, "terbuka {hadap:?}/{engsel:?}: {buka:?}");
+            // Panel tertutup menghalangi titik di dalamnya, strip
+            // terbuka tidak menutup tengah ambang.
+            let pusat = match hadap {
+                ArahPintu::Selatan => vec3(2.5, 0.0, 3.9),
+                ArahPintu::Utara => vec3(2.5, 0.0, 3.1),
+                ArahPintu::Timur => vec3(2.9, 0.0, 3.5),
+                ArahPintu::Barat => vec3(2.1, 0.0, 3.5),
+            };
+            assert!(
+                w.menabrak(pusat, 0.1, 1.8),
+                "tertutup {hadap:?}/{engsel:?} tidak menahan di {pusat:?}"
+            );
+        }
+        // Setelah dibuka, tengah kolom bebas lewat (strip hanya di
+        // tepi engsel) — pakai state Selatan/Kiri sebagai contoh.
+        w.set_state_pintu(
+            2,
+            0,
+            3,
+            StatePintu {
+                hadap: ArahPintu::Selatan,
+                engsel: EngselPintu::Kiri,
+            },
+        );
+        w.taruh(2, 0, 3, Block::Door);
+        assert!(
+            !w.menabrak(vec3(2.5, 0.0, 3.5), 0.1, 1.8),
+            "tengah ambang terbuka tidak boleh tertahan strip"
+        );
+        assert!(
+            w.menabrak(vec3(2.1, 0.0, 3.5), 0.1, 1.8),
+            "strip tepi engsel barat harus menahan"
+        );
     }
 
     #[test]
@@ -6035,16 +6226,15 @@ mod uji {
                 w.taruh(x, 0, z, Block::Stone);
             }
         }
-        // Dinding fasad di z=6 dengan bukaan 2 kolom, pintu tertutup.
+        // Dinding fasad di z=6 dengan bukaan 1 kolom x 2 tinggi
+        // (standar Minecraft), pintu tertutup.
         for x in 0..12 {
             for y in 1..5 {
                 w.taruh(x, y, 6, Block::Stone);
             }
         }
-        for x in [5, 6] {
-            for y in 1..4 {
-                w.taruh(x, y, 6, Block::DoorClosed);
-            }
+        for y in 1..3 {
+            w.taruh(5, y, 6, Block::DoorClosed);
         }
         w.bangun_mesh();
 
@@ -6675,17 +6865,17 @@ mod uji {
     }
 
     #[test]
-    fn pintu_dua_blok_interior_dan_jalur_masuk() {
+    fn pintu_interior_dan_jalur_masuk() {
         let mut w = VoxelWorld::plaza_dengan_atlas(false);
-        // Setiap bukaan pintu: 2 kolom x 3 tinggi bebas setelah dibuka,
-        // jalur depan 2 blok bebas dekorasi padat setinggi pemain.
+        // Setiap bukaan pintu: 1 kolom x 2 tinggi bebas setelah
+        // dibuka, jalur depan bebas dekorasi padat setinggi pemain.
         let mut terperiksa = 0usize;
         for &(px, pz) in w.daftar_pintu().to_vec().iter() {
             // Pintu lahir tertutup (perilaku v0.13.0 terbaru), lalu
             // dibuka untuk memeriksa jalur masuk.
             w.toggel_pintu(px, 0, pz);
-            for dx in [px, px + 1] {
-                for y in 0..3 {
+            for dx in [px] {
+                for y in 0..2 {
                     // Bukaan pintu berisi daun pintu terbuka (tidak
                     // solid) supaya terlihat dari luar; yang wajib
                     // adalah jalurnya tidak padat.
@@ -6718,7 +6908,7 @@ mod uji {
             terperiksa += 1;
         }
         assert!(terperiksa >= 100);
-        // Simulasi masuk Galeri Bisnis (pintu x=11..12, fasad z=9)
+        // Simulasi masuk Galeri Bisnis (pintu x=11, fasad z=9)
         // dari plaza ke interior: harus sampai z<8 tanpa nyangkut.
         let masuk = jalan(&w, vec3(11.5, 0.0, 13.5), vec3(0.0, 0.0, -7.0), 90);
         assert!(masuk.z < 7.5, "masuk galeri gagal: {masuk:?}");
