@@ -456,7 +456,7 @@ pub fn kirim_antrean_async(server: String, token: String, tx: Sender<Balas>) {
 pub fn login(server: &str, email: &str, sandi: &str) -> Result<String, String> {
     let tujuan = tujuan_dari(server)?;
     let body = format!(
-        "{{\"email\":{},\"kata_sandi\":{}}}",
+        "{{\"email\":\"{}\",\"kata_sandi\":\"{}\"}}",
         json_escape(email),
         json_escape(sandi)
     );
