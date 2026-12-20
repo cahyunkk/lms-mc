@@ -3107,6 +3107,35 @@ impl VoxelWorld {
 
     /// Gazebo taman: lantai papan, tiang sudut, atap bertingkat, bangku.
     fn gazebo(&mut self, x: i32, z: i32) {
+        // Tapak + apron (1 blok) tidak boleh menabrak jalan/trotoar:
+        // bila offset awal nabrak, geser sejauh mungkin (terdekat
+        // dulu); bila tetap tak ada ruang, gazebo dilewati.
+        let bebas = |x: i32, z: i32| {
+            (x - 1..=x + 5)
+                .all(|xx| (z - 1..=z + 5).all(|zz| !di_jalan(xx, zz) && !di_trotoar(xx, zz)))
+        };
+        let (mut x, mut z) = (x, z);
+        if !bebas(x, z) {
+            let mut offset: Vec<(i32, i32)> = (-10..=10)
+                .flat_map(|ox| {
+                    (-10..=10)
+                        .filter(move |&oz| ox != 0 || oz != 0)
+                        .map(move |oz| (ox, oz))
+                })
+                .collect();
+            offset.sort_by_key(|&(ox, oz)| ox.abs() + oz.abs());
+            match offset
+                .iter()
+                .map(|&(ox, oz)| (x + ox, z + oz))
+                .find(|&(xx, zz)| bebas(xx, zz))
+            {
+                Some((nx, nz)) => {
+                    x = nx;
+                    z = nz;
+                }
+                None => return,
+            }
+        }
         self.jumlah_bangunan += 1;
         self.isi_kotak(ivec3(x, -1, z), ivec3(x + 4, -1, z + 4), Block::Planks);
         for (px, pz) in [(x, z), (x + 4, z), (x, z + 4), (x + 4, z + 4)] {
@@ -3151,7 +3180,10 @@ impl VoxelWorld {
             Block::CarpetTeal => Block::TealWall,
             lain => lain,
         };
-        if self.blok_di(x, 0, z) != Block::Air || !self.blok_di(x, -1, z).solid() {
+        // Tidak boleh berdiri di tengah ruas jalan (akan dimakan
+        // pembersih koridor); di trotoar tidak apa-apa.
+        if di_jalan(x, z) || self.blok_di(x, 0, z) != Block::Air || !self.blok_di(x, -1, z).solid()
+        {
             return;
         }
         self.isi_kotak(ivec3(x, 0, z), ivec3(x, 1, z), Block::Log);
@@ -3559,7 +3591,17 @@ impl VoxelWorld {
             }
             1 => {
                 self.gazebo(cx + 16, cz + 12);
-                self.isi_kotak(ivec3(cx - 6, 1, cz - 10), ivec3(cx + 6, 4, cz - 10), Screen);
+                // Layar besar kampus dengan celah untuk arteri +
+                // trotoar yang menembus: reklame di tepi jalan, bukan
+                // tembok yang memblokir poros utara.
+                for sx in cx - 6..=cx + 6 {
+                    if di_jalan(sx, cz - 10) || di_trotoar(sx, cz - 10) {
+                        continue;
+                    }
+                    for y in 1..=4 {
+                        self.taruh(sx, y, cz - 10, Screen);
+                    }
+                }
             }
             _ => {}
         }
@@ -7257,12 +7299,16 @@ mod uji {
         let contoh: Vec<String> = w
             .koridor_terpotong
             .iter()
-            .take(24)
+            .take(60)
             .map(|&(x, y, z, b)| format!("({x},{y},{z}) {b:?}"))
             .collect();
+        let mut ringkas: std::collections::BTreeMap<String, usize> = Default::default();
+        for &(_, _, _, b) in &w.koridor_terpotong {
+            *ringkas.entry(format!("{b:?}")).or_default() += 1;
+        }
         assert!(
             w.koridor_terpotong.is_empty(),
-            "{} blok material bangunan terpotong koridor jalan, contoh: {contoh:?}",
+            "{} blok material bangunan terpotong koridor jalan; per blok: {ringkas:?}; contoh: {contoh:?}",
             w.koridor_terpotong.len()
         );
     }
