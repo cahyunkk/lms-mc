@@ -5771,20 +5771,38 @@ fn tiles_pack() -> &'static [(usize, Vec<u8>)] {
             let mut tile = vec![0u8; TILE_PX * TILE_PX * 4];
             for y in 0..TILE_PX {
                 for x in 0..TILE_PX {
-                    // Rata-rata kotak 2x2: 64px pack -> 32px engine.
-                    let mut jumlah = [0u32; 4];
+                    // Downscale 64px pack -> 32px engine dengan pooling
+                    // sadar-alfa: alpha = MAKSIMUM kotak 2x2 supaya
+                    // garis tanaman 1-2px tidak lenyap di bawah
+                    // ambang cutout shader (alpha<0,5) — itulah akar
+                    // "daun/rumput belang" (putus-putus). Warna =
+                    // rata-rata BERBOBOT alpha: piksel transparan tidak
+                    // menggelapkan warna garis. Kotak sepenuhnya opak
+                    // identik dengan rata-rata biasa (nol regresi).
+                    let mut jumlah_rgb = [0u32; 3];
+                    let mut berat = 0u32;
+                    let mut alpha_maks = 0u8;
                     for dy in 0..2 {
                         for dx in 0..2 {
                             let i = ((oy + y * 2 + dy) * 512 + ox + x * 2 + dx) * 4;
-                            for c in 0..4 {
-                                jumlah[c] += gambar.bytes[i + c] as u32;
+                            let a = gambar.bytes[i + 3];
+                            alpha_maks = alpha_maks.max(a);
+                            let a32 = a as u32;
+                            for c in 0..3 {
+                                jumlah_rgb[c] += gambar.bytes[i + c] as u32 * a32;
                             }
+                            berat += a32;
                         }
                     }
                     let tujuan = (y * TILE_PX + x) * 4;
-                    for c in 0..4 {
-                        tile[tujuan + c] = (jumlah[c] / 4) as u8;
+                    if berat == 0 {
+                        // Kotak kosong: biarkan RGBA nol.
+                        continue;
                     }
+                    for c in 0..3 {
+                        tile[tujuan + c] = (jumlah_rgb[c] / berat) as u8;
+                    }
+                    tile[tujuan + 3] = alpha_maks;
                 }
             }
             tile
