@@ -343,8 +343,15 @@ jobs:
           echo "::notice::R8 notes"
           TAG="paket-uji-v0.14.0-$(date -u +%Y%m%d)-${RUN_ID}"
           echo "::notice::R9 sebelum release create tag=$TAG target=$HEAD_SHA"
-          gh release create "$TAG" rilis/* \
+          set +e
+          out=$(gh release create "$TAG" rilis/* \
             --title "Paket Uji v0.14.0 (build ${RUN_ID})" \
             --notes-file /tmp/notes.md \
-            --target "$HEAD_SHA"
+            --target "$HEAD_SHA" 2>&1)
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::RELEASE_GAGAL rc=$rc: $out"
+            exit 1
+          fi
           echo "Release terbit: $TAG"
