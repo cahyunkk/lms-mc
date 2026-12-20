@@ -39,6 +39,7 @@ public class Win3 {
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint msg, IntPtr wParam, IntPtr lParam);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
 }
@@ -59,17 +60,48 @@ function Simpan-Jendela([IntPtr]$h, [string]$keluar) {
   "SHOT=$(Split-Path $keluar -Leaf) BYTES=$((Get-Item $keluar).Length) SIZE=${w}x${hh}"
 }
 
-function Tahan-Tombol([int]$vk, [int]$ms) {
-  [Win3]::keybd_event([byte]$vk, 0, 0, [UIntPtr]::Zero)
+function Tekan-Tombol([IntPtr]$h, [int]$vk) {
+  # WM_KEYDOWN=0x0100, WM_KEYUP=0x0101; lParam = 1 (repeat count).
+  [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]1) | Out-Null
+  Start-Sleep -Milliseconds 45
+  [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, [IntPtr]1) | Out-Null
+  Start-Sleep -Milliseconds 45
+}
+
+function Tahan-Tombol([IntPtr]$h, [int]$vk, [int]$ms) {
+  [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]1) | Out-Null
   Start-Sleep -Milliseconds $ms
-  [Win3]::keybd_event([byte]$vk, 0, 2, [UIntPtr]::Zero)
+  [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, [IntPtr]1) | Out-Null
   Start-Sleep -Milliseconds 120
 }
 
-function Ketik-Lambat([string]$teks) {
+# Peta karakter -> daftar VK (shift ditekan bila huruf besar/simbol atas).
+function Vks-DariTeks([string]$teks) {
+  $hasil = @()
   foreach ($c in $teks.ToCharArray()) {
-    [System.Windows.Forms.SendKeys]::SendWait([string]$c)
-    Start-Sleep -Milliseconds 40
+    if ($c -ge 'A' -and $c -le 'Z') { $hasil += ,@([int][char]$c - 0x20, $true) }
+    elseif ($c -ge 'a' -and $c -le 'z') { $hasil += ,@([int][char]$c, $false) }
+    elseif ($c -ge '0' -and $c -le '9') { $hasil += ,@([int][char]$c, $false) }
+    elseif ($c -eq '@') { $hasil += ,@(0x32, $true) }   # shift+2
+    elseif ($c -eq '.') { $hasil += ,@(0xBE, $false) }
+    elseif ($c -eq '-') { $hasil += ,@(0xBD, $false) }
+    elseif ($c -eq '_') { $hasil += ,@(0xBD, $true) }   # shift+minus
+    elseif ($c -eq '/') { $hasil += ,@(0xBF, $false) }
+    elseif ($c -eq ':') { $hasil += ,@(0xBA, $true) }   # shift+semicolon
+  }
+  ,($hasil)
+}
+
+function Ketik-KeJendela([IntPtr]$h, [string]$teks) {
+  $pasangan = Vks-DariTeks $teks
+  foreach ($p in $pasangan) {
+    $vk = $p[0]; $shift = $p[1]
+    if ($shift) { [Win3]::PostMessage($h, 0x0100, [IntPtr]0x10, [IntPtr]1) | Out-Null; Start-Sleep -Milliseconds 30 }
+    [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]1) | Out-Null
+    Start-Sleep -Milliseconds 45
+    [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, [IntPtr]1) | Out-Null
+    Start-Sleep -Milliseconds 35
+    if ($shift) { [Win3]::PostMessage($h, 0x0101, [IntPtr]0x10, [IntPtr]1) | Out-Null; Start-Sleep -Milliseconds 30 }
   }
 }
 
@@ -112,23 +144,24 @@ Start-Sleep -Milliseconds 1500
 Simpan-Jendela $h (Join-Path $KeluarDir 'exe-01-masuk-lms.png')
 
 # Layar masuk: fokus awal = kata sandi; Tab -> server -> Tab -> email.
-# (Default server sudah 127.0.0.1:3100, tidak disentuh.)
-[System.Windows.Forms.SendKeys]::SendWait('{TAB}')
-Start-Sleep -Milliseconds 200
-[System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+# (Default server sudah 127.0.0.1:3100, tidak disentuh.) Input lewat
+# PostMessage langsung ke hwnd — tanpa butuh jendela foreground.
+Tekan-Tombol $h 0x09   # TAB -> server
+Start-Sleep -Milliseconds 250
+Tekan-Tombol $h 0x09   # TAB -> email
+Start-Sleep -Milliseconds 350
+Ketik-KeJendela $h $email
 Start-Sleep -Milliseconds 300
-Ketik-Lambat $email
-Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait('{TAB}') # kembali ke sandi
-Start-Sleep -Milliseconds 300
-Ketik-Lambat $sandi
+Tekan-Tombol $h 0x09   # TAB -> kata sandi
+Start-Sleep -Milliseconds 350
+Ketik-KeJendela $h $sandi
 Start-Sleep -Milliseconds 400
-[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+Tekan-Tombol $h 0x0D   # ENTER -> MASUK
 Start-Sleep -Seconds 6 # login + dasbor (thread jaringan)
 Simpan-Jendela $h (Join-Path $KeluarDir 'exe-02-dasbor.png')
 
 # ---- 3) [MASUK DUNIA] lewat Enter di layar dasbor ----
-[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+Tekan-Tombol $h 0x0D
 Start-Sleep -Seconds 8 # init dunia voxel
 Simpan-Jendela $h (Join-Path $KeluarDir 'exe-03-dunia.png')
 
@@ -136,10 +169,10 @@ Simpan-Jendela $h (Join-Path $KeluarDir 'exe-03-dunia.png')
 # Spawn ?misi=ide-usaha di (4,0,5); NPC di (7,0,5) — 3 m timur.
 $misiselesai = $false
 for ($coba = 0; $coba -lt 4 -and -not $misiselesai; $coba++) {
-  Tahan-Tombol 0x51 900   # Q: -1.9 rad/s * 0.9 s ~ 97 derajat
+  Tahan-Tombol $h 0x51 900   # Q: -1.9 rad/s * 0.9 s ~ 97 derajat
   Start-Sleep -Milliseconds 800
-  Tahan-Tombol 0x57 800   # W maju ~3 m
-  Tahan-Tombol 0x46 120   # F interaksi
+  Tahan-Tombol $h 0x57 800   # W maju ~3 m
+  Tahan-Tombol $h 0x46 120   # F interaksi
   Start-Sleep -Milliseconds 800
   $misiselesai = (Baca-Simpanan $Kerja) -contains 'misi0=1'
 }
@@ -195,7 +228,7 @@ else {
     Start-Sleep -Milliseconds 1500
     Simpan-Jendela $h2 (Join-Path $KeluarDir 'exe-05-ulang-avatar.png')
     # Sesi masih hidup -> layar dasbor; Enter -> dunia (avatar tertanam).
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Tekan-Tombol $h2 0x0D
     Start-Sleep -Seconds 8
     Simpan-Jendela $h2 (Join-Path $KeluarDir 'exe-06-dunia-avatar.png')
     Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
