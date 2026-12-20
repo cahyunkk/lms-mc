@@ -110,7 +110,7 @@ function matikanLms() {
 }
 lms = hidupkanLms();
 if (!(await tungguSehat())) {
-  console.error('::error::server LMS tidak sehat dalam 60 dtk');
+  console.error('GAGAL: server LMS tidak sehat dalam 60 dtk');
   process.exit(1);
 }
 
@@ -182,6 +182,7 @@ try {
     await sleep(500);
   }
   hasil.namaAkun = (await teks('nama-akun')).trim();
+  console.log('PROGRES: login ->', JSON.stringify(hasil.namaAkun));
   hasil.koinAwal = (await teks('koin')).trim();
   await cdp.shot('02-shell-dasbor.png');
   hasil.statusAwal = (await teks('status-sinkron')).trim();
@@ -190,6 +191,7 @@ try {
   hasil.wasmMisi1 = await (async () => { await bukaMisi(0); return siapkanDunia(); })();
   await cdp.shot('03-game-misi1.png');
   hasil.misi1 = await selesaikanMisi('timur');
+  console.log('PROGRES: misi1 ->', JSON.stringify(hasil.misi1));
   await sleep(1500);
   await cdp.shot('04-game-misi1-selesai.png');
 
@@ -209,9 +211,11 @@ try {
   await ev(`document.getElementById('tombol-muat').click()`);
   await sleep(2500);
   hasil.offlineGalat = (await teks('galat')).trim().slice(0, 160);
+  console.log('PROGRES: offline galat ->', JSON.stringify(hasil.offlineGalat));
   await cdp.shot('06-offline-dasbor.png');
   hasil.wasmMisi2 = await (async () => { await bukaMisi(1); return siapkanDunia(); })();
   hasil.misi2Offline = await selesaikanMisi('barat');
+  console.log('PROGRES: misi2 offline ->', JSON.stringify(hasil.misi2Offline));
   await sleep(1500);
   hasil.antreOffline = await ev(`(() => {
     let n = 0, kunci = [];
@@ -235,6 +239,7 @@ try {
   await ev(`document.getElementById('tombol-dasbor').click()`);
   await sleep(3500);
   hasil.koinSetelahFlush = (await teks('koin')).trim();
+  console.log('PROGRES: koin setelah flush ->', hasil.koinSetelahFlush);
   hasil.misiSetelahFlush = (await teks('daftar-misi')).trim();
   hasil.badgeSetelahFlush = (await teks('jumlah-badge')).trim();
   hasil.selesaiSetelahFlush = await ev(`window.__ewSelesai || null`);
@@ -260,6 +265,7 @@ try {
   hasil.iframeAvatar = await ev(`document.getElementById('bingkai-game').src || ''`);
   await cdp.shot('09-avatar-baru.png');
 
+  console.log('PROGRES: avatar ->', JSON.stringify({ganti: hasil.gantiAvatar, shell: hasil.avatarShell, iframe: (hasil.iframeAvatar||'').slice(0,160)}));
   console.log(JSON.stringify(hasil, null, 2));
 
   // Gerbang lulus CI.

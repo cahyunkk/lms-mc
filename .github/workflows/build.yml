@@ -277,7 +277,15 @@ jobs:
       - name: "uji unifikasi: login shell -> misi -> offline -> flush -> avatar"
         # Script menjalankan sendiri server LMS (PORT 3211) supaya bisa
         # dimatikan untuk membuktikan antrean offline lalu di-flush.
-        run: timeout 600 node tools/ew-unifikasi-e2e.mjs uji-unifikasi
+        # Keluaran script diterjemahkan jadi anotasi bila gagal.
+        run: |
+          set +e
+          timeout 600 node tools/ew-unifikasi-e2e.mjs uji-unifikasi 2>&1 | tee /tmp/unif.log
+          st=${PIPESTATUS[0]}
+          if [ "$st" != 0 ]; then
+            tail -n 80 /tmp/unif.log | sed 's/^/::error::/'
+            exit "$st"
+          fi
       - name: Log server unifikasi
         if: always()
         run: tail -n 200 lms-unifikasi.log || true
