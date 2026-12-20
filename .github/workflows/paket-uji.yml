@@ -343,6 +343,15 @@ jobs:
           echo "::notice::R8 notes"
           TAG="paket-uji-v0.14.0-$(date -u +%Y%m%d)-${RUN_ID}"
           echo "::notice::R9 sebelum release create tag=$TAG target=$HEAD_SHA"
+          # GitHub menolak release (403) bila commit target bukan ujung
+          # cabang mana pun — buat cabang rilis tetap di commit build dulu.
+          RELBR="paket-uji-rel-${RUN_ID}"
+          if ! gh api -X POST "repos/${GH_REPO}/git/refs" \
+              -f ref="refs/heads/${RELBR}" -f sha="$HEAD_SHA" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GH_REPO}/git/refs/heads/${RELBR}" \
+              -f sha="$HEAD_SHA" >/dev/null 2>&1 || true
+          fi
+          echo "::notice::R9b cabang rilis ${RELBR} di $HEAD_SHA"
           set +e
           out=$(gh release create "$TAG" rilis/* \
             --title "Paket Uji v0.14.0 (build ${RUN_ID})" \
