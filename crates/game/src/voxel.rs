@@ -513,6 +513,44 @@ impl Block {
             Block::CarpetRed | Block::CarpetPurple | Block::CarpetTeal
         )
     }
+    /// Material buatan bangunan (bukan tanah/pohon/dekorasi alami).
+    /// Dipakai audit `koridor_terpotong`: benda ini di dalam sel jalan
+    /// berarti bangunan terpotong koridor — bukan sekadar "jalan
+    /// dibersihkan dari tanaman".
+    fn material_bangunan(self) -> bool {
+        use Block::*;
+        matches!(
+            self,
+            WhiteWall
+                | PurpleWall
+                | TealWall
+                | CreamWall
+                | Terracotta
+                | Brick
+                | StoneBrick
+                | TrimWood
+                | Planks
+                | Log
+                | Glass
+                | Roof
+                | RoofTeal
+                | RoofSlate
+                | AwningRed
+                | AwningTeal
+                | AwningPurple
+                | Gold
+                | Lamp
+                | Screen
+                | Bookshelf
+                | Crate
+                | Barrel
+                | Sign
+                | Door
+                | DoorClosed
+                | Fence
+                | Hay
+        )
+    }
     /// Tinggi kotak model dari dasar sel untuk blok bukan kubus
     /// penuh yang permukaannya bisa dipijak: path Minecraft 15/16,
     /// karpet 1/16. `None` = kubus penuh (atau bukan permukaan).
@@ -719,6 +757,11 @@ pub struct VoxelWorld {
     /// Diisi saat generasi dunia: nama distrik, gudang, kampus,
     /// penunjuk plaza. Papan tanpa entri tetap polos.
     teks_tanda: HashMap<(i32, i32, i32), [String; 2]>,
+    /// Audit "jalan bersih": blok material bangunan (dinding/pintu/
+    /// peti dsb., bukan tanah/pohon) yang terpotong koridor jalan
+    /// saat `bersihkan_koridor_jalan`. Kosong = tidak ada bangunan
+    /// yang termakan jalan. Diisi otomatis, diuji di test kota.
+    koridor_terpotong: Vec<(i32, i32, i32, Block)>,
     /// Sel dek/rel/tangga jembatan yang disengaja di koridor jalan.
     sel_jembatan: std::collections::HashSet<(i32, i32, i32)>,
     /// Jumlah muka pada chunk yang saat ini termesh di cache.
@@ -970,6 +1013,7 @@ impl VoxelWorld {
             pintu_bangunan: Vec::new(),
             pintu_state: HashMap::new(),
             teks_tanda: HashMap::new(),
+            koridor_terpotong: Vec::new(),
             sel_jembatan: std::collections::HashSet::new(),
             jumlah_muka: 0,
             jumlah_chunk: 0,
@@ -2514,6 +2558,11 @@ impl VoxelWorld {
                                     Block::Planks | Block::Fence | Block::Log | Block::Lamp
                                 ));
                         if !pertahankan {
+                            // Audit: material bangunan yang dimakan
+                            // jalan = "bangunan tepi jalan terpotong".
+                            if blok.material_bangunan() {
+                                self.koridor_terpotong.push((x, y, z, blok));
+                            }
                             self.taruh(x, y, z, Block::Air);
                         }
                     }
@@ -7197,6 +7246,25 @@ mod uji {
             .iter()
             .flat_map(|m| &m.vertices)
             .any(|v| v.normal.w == 4.0));
+    }
+
+    #[test]
+    fn jalan_bebas_dari_bangunan_terpotong() {
+        // Audit "bangunan tepi jalan terpotong": material bangunan
+        // (dinding/pintu/peti/tiang) yang dimakan pembersih koridor
+        // jalan berarti tapak bangunan menabrak ruas jalan.
+        let w = VoxelWorld::plaza_dengan_atlas(false);
+        let contoh: Vec<String> = w
+            .koridor_terpotong
+            .iter()
+            .take(24)
+            .map(|&(x, y, z, b)| format!("({x},{y},{z}) {b:?}"))
+            .collect();
+        assert!(
+            w.koridor_terpotong.is_empty(),
+            "{} blok material bangunan terpotong koridor jalan, contoh: {contoh:?}",
+            w.koridor_terpotong.len()
+        );
     }
 
     #[test]
