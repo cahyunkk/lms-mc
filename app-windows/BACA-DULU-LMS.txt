@@ -1,0 +1,40 @@
+LMS MULAI USAHA SAMARINDA — PAKET WEBSITE (WINDOWS)
+====================================================
+
+ISI PAKET
+- lms-server.exe  : server LMS (Axum + SQLite, jalan lokal di PC ini)
+- static/         : app.css + game WASM (game/ index.html, game.wasm,
+                    mq_js_bundle.js)
+- BACA-DULU.txt   : berkas ini
+
+CARA MENJALANKAN
+1. Ekstrak seluruh ZIP ke satu folder, misalnya C:\LMS\.
+2. Jalankan lms-server.exe dari folder itu (bisa klik dua kali;
+   dari cmd: lms-server.exe).
+   Server membaca folder static/ relatif dari folder kerja, jadi
+   jalankan dari folder hasil ekstrak.
+3. Buka browser:  http://127.0.0.1:3100
+4. Login memakai akun demo di bawah.
+
+AKUN DEMO (seed otomatis di mode non-produksi)
+- Siswa : siswa@mulaiusaha.id / siswa123
+- Admin : admin@mulaiusaha.id / admin123
+
+ENV OPSIONAL (bila perlu, lewat cmd: set PORT=3200 lalu jalankan)
+- PORT         : port HTTP (default 3100)
+- LMS_BIND     : alamat bind (default 127.0.0.1; jangan 0.0.0.0 di PC)
+- LMS_DB       : file SQLite (default lms.db di folder kerja)
+- LMS_ROOT     : folder berisi static/ (default ".")
+- LMS_SEED_DEMO: 1 = paksa buat akun demo
+
+DATA (jadi milik Anda, jangan dibagikan)
+- lms.db  : basis data akun/materi/kuis/sertifikat
+- data/   : unggahan materi (PDF/video lokal)
+
+CHECKLIST UJI SINGKAT
+[ ] http://127.0.0.1:3100/healthz menjawab ok
+[ ] Login siswa -> dashboard tampil
+[ ] Buka Praktik Simulasi -> game render di iframe (bukan kosong)
+[ ] Gerak/lompat di game
+[ ] Progres misi tersimpan -> dashboard/koin/lencana berubah
+[ ] Reload halaman -> progres tetap

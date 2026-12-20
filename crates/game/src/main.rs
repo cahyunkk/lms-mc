@@ -76,6 +76,7 @@
 //! gagal, asset bawaan orisinal tetap dipakai. Lihat `asset_lokal.rs`.
 
 mod asset_lokal;
+mod font_teks;
 mod karakter;
 mod skin_lokal;
 mod voxel;
@@ -8749,21 +8750,20 @@ mod uji {
         let pintu = dunia.daftar_pintu().to_vec();
         assert_eq!(pintu.len(), 128, "jumlah pintu berubah: {}", pintu.len());
         for &(px, pz) in &pintu {
-            for dx in [px, px + 1] {
-                for y in 0..3 {
-                    let blok = dunia.blok_di(dx, y, pz);
-                    // Daun pintu harus ADA di bidang fasad (terlihat dari
-                    // luar), bukan lubang kosong dan bukan tertutup tembok.
-                    assert!(
-                        matches!(blok, voxel::Block::Door | voxel::Block::DoorClosed),
-                        "pintu x={px} z={pz} y={y} bukan daun pintu: {blok:?}"
-                    );
-                }
+            for y in 0..2 {
+                let blok = dunia.blok_di(px, y, pz);
+                // Daun pintu harus ADA di bidang fasad (terlihat dari
+                // luar), bukan lubang kosong dan bukan tertutup tembok.
+                assert!(
+                    matches!(blok, voxel::Block::Door | voxel::Block::DoorClosed),
+                    "pintu x={px} z={pz} y={y} bukan daun pintu: {blok:?}"
+                );
             }
             // Pintu lahir tertutup: pemain tidak bisa menembus daunnya.
-            // Daun menempati 0,12 blok terakhir di bidang fasad (z+0,88
-            // s/d z+1,00), jadi titik uji ditaruh tepat di panelnya.
-            let di_panel = vec3(px as f32 + 1.0, 0.0, pz as f32 + 0.8);
+            // Daun menempati 3/16 blok terakhir di bidang fasad
+            // (z+0,8125 s/d z+1,00), jadi titik uji ditaruh tepat di
+            // panelnya (tengah kolom, bebas sisi strip terbuka).
+            let di_panel = vec3(px as f32 + 0.5, 0.0, pz as f32 + 0.9);
             assert!(
                 dunia.menabrak(di_panel, 0.3, 1.8),
                 "pintu tertutup x={px} z={pz} bisa ditembus"
@@ -8771,32 +8771,24 @@ mod uji {
             // Dibuka dengan F: jalur langsung bebas dan tetap terlihat.
             let terbuka = dunia.toggel_pintu(px, 0, pz);
             assert!(terbuka, "pintu x={px} z={pz} gagal dibuka");
-            for dx in [px, px + 1] {
-                for y in 0..3 {
-                    assert!(
-                        !dunia.blok_di(dx, y, pz).solid(),
-                        "pintu terbuka x={px} y={y} masih menutup jalur"
-                    );
-                }
+            for y in 0..2 {
+                assert!(
+                    !dunia.blok_di(px, y, pz).solid(),
+                    "pintu terbuka x={px} y={y} masih menutup jalur"
+                );
             }
             // Pemain berdiri di luar fasad lalu masuk ke dalam.
             // Kaki di permukaan sebenarnya: keset karpet 0,0625 di
-            // luar, karpet interior 0,0625 di dalam.
-            // Permukaan tertinggi di bawah tapak AABB (dua kolom
-            // pintu bisa beda: keset karpet vs path).
-            let luar_y = dunia
-                .permukaan_bawah(px as f32 + 0.5, pz as f32 + 1.5, 0.5)
-                .max(dunia.permukaan_bawah(px as f32 + 1.5, pz as f32 + 1.5, 0.5));
-            let dalam_y = dunia
-                .permukaan_bawah(px as f32 + 0.5, pz as f32 - 0.5, 0.5)
-                .max(dunia.permukaan_bawah(px as f32 + 1.5, pz as f32 - 0.5, 0.5));
-            let luar = vec3(px as f32 + 1.0, luar_y, pz as f32 + 1.0);
-            let dalam = vec3(px as f32 + 1.0, dalam_y, pz as f32 - 0.6);
+            // luar, karpet interior 0,0625 di dalam. Tengah kolom
+            // pintu (x+0,5) tidak kena strip terbuka di tepi engsel.
+            let luar_y = dunia.permukaan_bawah(px as f32 + 0.5, pz as f32 + 1.5, 0.5);
+            let dalam_y = dunia.permukaan_bawah(px as f32 + 0.5, pz as f32 - 0.5, 0.5);
+            let luar = vec3(px as f32 + 0.5, luar_y, pz as f32 + 1.0);
+            let dalam = vec3(px as f32 + 0.5, dalam_y, pz as f32 - 0.6);
             assert!(
                 !dunia.menabrak(luar, 0.3, 1.8),
-                "luar pintu x={px} z={pz} y={luar_y} blok={:?}/{:?}/{:?}",
+                "luar pintu x={px} z={pz} y={luar_y} blok={:?}/{:?}",
                 dunia.blok_di(px, 0, pz + 1),
-                dunia.blok_di(px + 1, 0, pz + 1),
                 dunia.blok_di(px, -1, pz + 1)
             );
             assert!(!dunia.menabrak(dalam, 0.3, 1.8), "dalam pintu x={px}");

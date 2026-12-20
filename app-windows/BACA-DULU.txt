@@ -1,0 +1,40 @@
+ENTREPRENEUR WORLD v0.13.4 — PAKET WINDOWS
+============================================
+
+ISI PAKET
+- EntrepreneurWorld.exe : game voxel (native Windows, tanpa PowerShell,
+                          tanpa Minecraft, tanpa internet untuk mode demo)
+
+CARA INSTALL / MENJALANKAN
+1. Ekstrak ZIP ini ke folder mana pun (semua file di root ZIP), misalnya
+   C:\Games\EntrepreneurWorld\.
+2. Klik dua kali EntrepreneurWorld.exe untuk bermain.
+   Mode demo lokal langsung jalan tanpa akun dan tanpa server.
+3. Alternatif: pakai paket "Installer-Windows.zip" (per-user, tanpa
+   hak admin) — membuat shortcut Start Menu + Desktop dan uninstaller.
+
+Jika Windows menampilkan SmartScreen ("Windows melindungi PC"):
+- Klik "Info lebih lanjut" lalu "Tetap jalankan".
+- Build ini belum ditandatangani digital (wajar untuk build mandiri).
+
+DATA & SIMPANAN (tidak tertimpa oleh update/uninstall)
+- Progres demo lokal : entrepreneur-world-save.txt (di samping EXE)
+- assets-lokal/      : folder opsional di samping EXE untuk tekstur
+  Minecraft milik Anda SENDIRI bila punya instalasi legal. Tanpa folder
+  ini game tetap jalan memakai asset orisinal bawaan (tanpa Mojang).
+- Uninstaller atau hapus manual TIDAK menghapus assets-lokal/ dan file
+  save di atas.
+
+AKUN DEMO (khusus website LMS, bukan untuk EXE ini)
+- Siswa : siswa@mulaiusaha.id / siswa123
+- Admin : admin@mulaiusaha.id / admin123
+EXE ini berjalan mode demo lokal tanpa akun.
+
+CHECKLIST UJI SINGKAT
+[ ] EXE terbuka, dunia tampil (bukan layar hitam)
+[ ] WASD jalan, Space lompat, mouse look setelah klik jendela
+[ ] Esc membuka menu; "Kembali ke Plaza" berfungsi
+[ ] Main sebentar lalu tutup; buka lagi -> progres tetap tersimpan
+[ ] (HP) APK terpasang; joystick + LOMPAT + INTERAKSI + MENU tampil
+[ ] (Web) Login siswa -> dashboard -> Praktik Simulasi -> game render
+      -> gerak/lompat -> progres tersimpan -> dashboard berubah

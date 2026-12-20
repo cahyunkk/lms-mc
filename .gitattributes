@@ -1,0 +1,13 @@
+# Normalisasi EOL: cegah checkout Windows (core.autocrlf) mengubah
+# baris base64 binary-pack jadi CRLF — GNU `base64 -d` menolak \r dan
+# restore gagal di runner Windows. File biner tidak pernah dikonversi.
+binary-pack/*.b64.part* -text
+binary-pack/SHA256SUMS.txt text eol=lf
+binary-pack/FILES.txt text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.mjs text eol=lf
+*.png binary
+*.wasm binary
+*.apk binary
+*.exe binary

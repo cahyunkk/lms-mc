@@ -1,0 +1,245 @@
+name: build
+
+# Build/bukti v0.13.4 di mesin build GitHub Actions:
+#   verify (fmt + test + clippy) -> WASM website, APK, EXE+installer, e2e LMS.
+# Tidak ada deploy; semua hasil diunduh sebagai artefak run.
+on:
+  push:
+    branches: [arena/4d01ad14-lms-mc]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: verify (fmt, test, clippy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary-pack (asset bawaan)
+        run: bash binary-pack/restore-binary.sh
+      - name: Depedensi sistem (link miniquad X11/GL)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libx11-dev libxi-dev libxcursor-dev libxrandr-dev \
+            libgl1-mesa-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo fmt --check
+        run: cargo fmt --check
+      - name: cargo test --workspace
+        # Log run terblokir dari sandbox pemantau: terjemahkan kegagalan
+        # jadi anotasi ::error:: supaya nama test + pesan assert terbaca
+        # lewat API check-run annotations.
+        run: |
+          set +e
+          # test-threads=1: keluaran paralel saling menimpa (baris
+          # left:/right: assert bisa hilang dari grep anotasi).
+          cargo test --workspace -- --test-threads=1 2>&1 | tee /tmp/uji.log
+          st=${PIPESTATUS[0]}
+          set -e
+          if [ "$st" -ne 0 ]; then
+            grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:" /tmp/uji.log \
+              | head -n 120 | sed 's/^/::error::/'
+            exit "$st"
+          fi
+      - name: cargo clippy --workspace --all-targets
+        run: cargo clippy --workspace --all-targets
+
+  wasm:
+    name: build WASM website
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary-pack (asset bawaan)
+        run: bash binary-pack/restore-binary.sh
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm
+      - name: ./build-game.sh
+        run: ./build-game.sh
+      - name: Anotasi SHA-256 game.wasm
+        run: |
+          echo "::notice title=SHA256 game.wasm::$(sha256sum static/game/game.wasm | cut -d' ' -f1) ($(stat -c%s static/game/game.wasm) byte)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-wasm
+          path: |
+            static/game/game.wasm
+            static/game/index.html
+            static/game/mq_js_bundle.js
+          if-no-files-found: error
+
+  apk:
+    name: build APK Android
+    needs: [verify, wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary-pack (ikon launcher res/mipmap)
+        run: bash binary-pack/restore-binary.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-wasm
+          path: static/game
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK (platform android-35 + build-tools)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" "build-tools;35.0.0"
+      - name: Build APK (build-apk.sh)
+        run: ANDROID_SDK="$ANDROID_HOME" bash app-android/build-apk.sh
+      - name: Anotasi SHA-256 APK
+        run: |
+          echo "::notice title=SHA256 EntrepreneurWorld.apk::$(sha256sum dist-app/EntrepreneurWorld.apk | cut -d' ' -f1) ($(stat -c%s dist-app/EntrepreneurWorld.apk) byte)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EntrepreneurWorld-apk
+          path: dist-app/EntrepreneurWorld.apk
+          if-no-files-found: error
+
+  exe:
+    name: build EXE Windows + paket
+    needs: [verify, wasm]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary-pack (asset bawaan)
+        shell: pwsh
+        run: |
+          try {
+            & .\binary-pack\restore-binary.ps1
+          } catch {
+            Write-Host "::error::Restore binary-pack gagal: $_"
+            exit 1
+          }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+      - name: Build game EXE + server LMS
+        run: |
+          cargo build -p entrepreneur-world --release
+          cargo build -p lms-server --release
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-wasm
+          path: static/game
+      - name: Susun paket (ZIP root flat + SHA-256)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg\game, pkg\website, dist-app | Out-Null
+          Copy-Item target\release\entrepreneur-world.exe pkg\game\EntrepreneurWorld.exe
+          Copy-Item app-windows\BACA-DULU.txt pkg\game\
+          Compress-Archive -Force -Path pkg\game\* -DestinationPath dist-app\EntrepreneurWorld-App-Mandiri.zip
+          Copy-Item target\release\lms-server.exe pkg\website\lms-server.exe
+          Copy-Item -Recurse static pkg\website\static
+          Copy-Item app-windows\BACA-DULU-LMS.txt pkg\website\BACA-DULU.txt
+          Compress-Archive -Force -Path pkg\website\* -DestinationPath dist-app\LMS-Website-Windows.zip
+          $berkas = @(
+            'dist-app\EntrepreneurWorld-App-Mandiri.zip',
+            'dist-app\LMS-Website-Windows.zip',
+            'pkg\game\EntrepreneurWorld.exe',
+            'pkg\website\lms-server.exe'
+          )
+          $baris = $berkas | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 $_).Hash.ToLower()
+            $n = Split-Path $_ -Leaf
+            Write-Host "::notice title=SHA256 $n::$h"
+            "$h  $n"
+          }
+          $baris | Set-Content -Encoding ascii dist-app\SHA256SUMS.txt
+      - name: Upload paket utama
+        uses: actions/upload-artifact@v4
+        with:
+          name: paket-windows
+          path: dist-app/
+          if-no-files-found: error
+      - name: Installer Windows (NSIS, per-user)
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          $nsis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          New-Item -ItemType Directory -Force pkg\inst | Out-Null
+          Copy-Item pkg\game\EntrepreneurWorld.exe, pkg\game\BACA-DULU.txt, app-windows\entrepreneur-world.nsi pkg\inst\
+          Push-Location pkg\inst
+          & $nsis entrepreneur-world.nsi
+          Pop-Location
+          if (-not (Test-Path pkg\inst\EntrepreneurWorld-Installer.exe)) { throw "installer tidak terbentuk" }
+          Copy-Item pkg\inst\EntrepreneurWorld-Installer.exe dist-app\
+          Compress-Archive -Force -Path dist-app\EntrepreneurWorld-Installer.exe, app-windows\BACA-DULU.txt -DestinationPath dist-app\Installer-Windows.zip
+          $h = (Get-FileHash -Algorithm SHA256 dist-app\Installer-Windows.zip).Hash.ToLower()
+          Write-Host "::notice title=SHA256 Installer-Windows.zip::$h"
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: dist-app/Installer-Windows.zip
+          if-no-files-found: error
+
+  e2e:
+    name: uji LMS lokal (login, game, progres)
+    needs: [verify, wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary-pack (asset bawaan)
+        run: bash binary-pack/restore-binary.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-wasm
+          path: static/game
+      - name: Build server LMS (debug)
+        run: cargo build -p lms-server
+      - name: Jalankan server demo (PORT=3210)
+        run: |
+          LMS_SEED_DEMO=1 PORT=3210 ./target/debug/lms-server > lms.log 2>&1 &
+          echo $! > lms.pid
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3210/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3210/healthz
+          echo
+          curl -sf http://127.0.0.1:3210/readyz
+          echo
+      - name: e2e login -> dashboard -> praktik -> game -> progres
+        run: node tools/ew-lms-e2e.mjs uji-e2e-out
+      - name: Log server
+        if: always()
+        run: tail -n 200 lms.log || true
+      - name: Matikan server
+        if: always()
+        run: kill "$(cat lms.pid)" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: uji-e2e-out/
+          if-no-files-found: warn

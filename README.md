@@ -242,6 +242,26 @@ keyboard disembunyikan di sentuh. APK versionCode 18. Bukti
 headless 800x360 + 2048x945 di uji-visual-hud-mobile/; belum
 teruji ulang di Samsung Fajar.
 
+Milestone 14 (lanjutan v0.13.4, 20 Des 2026): base model +
+audit kota. Pintu bukaan 1×2 standar Minecraft (facing + hinge
+per sel, slab 3/16, split tile atas/bawah, engsel deterministik,
+jalur pintu tak memakan daun); teks papan tanda dari font piksel
+orisinal 5×7 (50 glif) di region atlas yang sama (10.5 = 336/32,
+2 muka, word-wrap); alpha rumput/bunga & daun belang diperbaiki
+lewat pooling sadar-alfa di `tiles_pack()` + box-average importer
+HD; audit kota `jalan_bebas_dari_bangunan_terpotong` — material
+bangunan yang menabrak koridor jalan direkam + didiagnosis lewat
+anotasi CI, dari56 offender (gazebo, layar kampus, bangku, peti,
+palem, rumah perkebunan, perahu pelabuhan) turun ke0. Pipeline CI
+GitHub Actions (verify → WASM → EXE+installer NSIS → APK → e2e
+LMS) hijau penuh di run 50600028568; anotasi `::notice` membawa
+SHA-256 artefak. Test game 79/79 + server 21/21. Installer NSIS
+per-user kini ada di repo (`app-windows/entrepreneur-world.nsi`).
+Belum teruji di PC/HP Fajar.
+
 Belum: uji EXE/APK di perangkat Fajar, performa HP nyata terukur,
-deploy sungguhan ke server (manual mengikuti `deploy/DEPLOY.md`),
-audit dependensi dengan `cargo audit` (belum terpasang di mesin dev).
+tint oak + regenerasi atlas (butuh numpy), prioritas sisa
+(blok custom, kota lanjutan, fisika/kamera, HUD, online
+multiplayer), deploy sungguhan ke server (manual mengikuti
+`deploy/DEPLOY.md`), audit dependensi dengan `cargo audit`
+(belum terpasang di mesin dev).

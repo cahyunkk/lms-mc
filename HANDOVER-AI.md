@@ -46,11 +46,15 @@ dihapus di commit berikutnya bila repo dikelola git biasa.
   dari origin https virtual `appassets.androidplatform.net` (fetch
   `file://` ditolak WebView — itu akar bug "game gagal dimuat" lama).
   Installer Windows per-user (shortcut/uninstaller, assets-lokal/save
-  tidak tertimpa) pernah dibangun dari source ini; script installernya
-  belum ada di repo — buat ulang bila perlu (NSIS/Inno), jangan
-  mengklaim ada.
-- **Test terakhir**: `cargo test --workspace` game 73/73 + server
+  tidak tertimpa) **ada di repo**: `app-windows/entrepreneur-world.nsi`
+  (NSIS per-user ke `$LOCALAPPDATA\Programs\EntrepreneurWorld`),
+  dibangun di CI job EXE dari `binary-pack/` yang di-restore.
+- **Test terakhir**: `cargo test --workspace` game 79/79 + server
   21/21, clippy bersih, e2e lokal login→praktik→game→progres lulus.
+  Pipeline CI GitHub Actions (`.github/workflows/build.yml`, 5 job:
+  verify fmt+test+clippy → WASM → EXE+installer → APK → e2e LMS)
+  terbukti hijau penuh di run `50600028568` (commit `2fa6e5e`);
+  anotasi `::notice` membawa SHA-256 tiap artefak.
 
 ## Bug/uji terakhir (penting, jangan diklaim beres)
 
@@ -68,10 +72,14 @@ dihapus di commit berikutnya bila repo dikelola git biasa.
   hilang diam-diam, timer kuis bisa dilewati POST langsung, kode
   sertifikat 32-bit tanpa rate-limit verifikasi, `LMS_ENV` salah ketik
   jatuh ke mode demo, `/game` tanpa `index.html` 404.
-- Fallback asset orisinal rumput/bunga (alpha) dan daun belang,
-  importer HD tangkai 1px, tint oak, bangunan tepi jalan terpotong,
-  pintu bukaan custom 2×3/facing, papan tanda teks: sisa yang
-  diketahui, kerjakan hanya bila diminta.
+- Sudah dikerjakan di Milestone 14 (jangan daftar ulang sebagai
+  sisa): alpha rumput/bunga + daun belang (pooling sadar-alfa
+  `tiles_pack`), importer HD tangkai 1px (`region_ke_tile`
+  box-average), pintu bukaan 1×2 facing/hinge/UV/collision, teks
+  papan tanda (font5×7 asli), bangunan tepi jalan terpotong —
+  audit koridor kini0 offender (test `jalan_bebas_dari_bangunan_terpotong`).
+  Sisa prioritas3 yang belum: **tint oak** + regenerasi atlas
+  (butuh `numpy`, pypi bisa tapi belum terpasang).
 
 ## Cara build/test/run
 
