@@ -145,10 +145,19 @@ jobs:
       - name: Ekstrak EXE + server LMS
         shell: pwsh
         run: |
-          Expand-Archive -Force sumber\paket-windows\EntrepreneurWorld-App-Mandiri.zip pkg-game
-          Expand-Archive -Force sumber\paket-windows\LMS-Website-Windows.zip pkg-lms
-          if (-not (Test-Path pkg-game\EntrepreneurWorld.exe)) { throw "EXE tidak ada" }
-          if (-not (Test-Path pkg-lms\lms-server.exe)) { throw "server tidak ada" }
+          # download-artifact dengan `name:` menaruh isi artefak LANGSUNG
+          # di path tujuan (tanpa subfolder nama artefak).
+          $isi = (Get-ChildItem sumber -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '
+          foreach ($z in @('EntrepreneurWorld-App-Mandiri.zip', 'LMS-Website-Windows.zip')) {
+            if (-not (Test-Path (Join-Path sumber $z))) {
+              Write-Host "::error::zip hilang di sumber/: $z — isi sumber/: $isi"
+              exit 1
+            }
+          }
+          Expand-Archive -Force sumber\EntrepreneurWorld-App-Mandiri.zip pkg-game
+          Expand-Archive -Force sumber\LMS-Website-Windows.zip pkg-lms
+          if (-not (Test-Path pkg-game\EntrepreneurWorld.exe)) { Write-Host "::error::EXE tidak ada setelah ekstrak"; exit 1 }
+          if (-not (Test-Path pkg-lms\lms-server.exe)) { Write-Host "::error::server tidak ada setelah ekstrak"; exit 1 }
       - name: "uji EXE: masuk LMS -> misi -> server -> avatar"
         shell: pwsh
         run: |
