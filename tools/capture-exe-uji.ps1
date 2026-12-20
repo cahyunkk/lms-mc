@@ -160,6 +160,12 @@ function Baca-Simpanan([string]$Kerja) {
   if (Test-Path $f) { Get-Content $f -ErrorAction SilentlyContinue } else { @() }
 }
 
+# Pra-set pengaturan render termurah SEBELUM EXE hidup (merge-save
+# menjaga kunci ini): radius DEKAT (30 vs 50) + kualitas RENDAH — beban
+# llvmpipe runner turun drastis, harness & gerak misi tidak tersendat.
+Set-Content -Path (Join-Path $Kerja 'entrepreneur-world-save.txt') `
+  -Value @('atur_jarak=0', 'atur_kualitas=0') -Encoding ASCII
+
 # ---- 1) server LMS lokal (akun demo ter-seed) ----
 $env:PORT = "$port"
 $env:LMS_SEED_DEMO = '1'
