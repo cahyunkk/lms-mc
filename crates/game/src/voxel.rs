@@ -2943,7 +2943,9 @@ impl VoxelWorld {
         // Lapak tidak boleh menimpa jalan/bangunan: geser menyamping
         // sampai tapaknya bebas, atau batalkan bila tidak ada ruang.
         let bebas = |lx: i32| {
-            (0..3).all(|dx| {
+            // Cakup peti di kiri (lx-1) & tong di kanan (lx+3) juga:
+            // kedua dekor itu dipasang di luar badan lapak.
+            (-1..=3).all(|dx| {
                 (0..=1).all(|dz| {
                     !di_jalan(lx + dx, lz + dz) && self.blok_di(lx + dx, 0, lz + dz) == Block::Air
                 })
@@ -3236,6 +3238,10 @@ impl VoxelWorld {
         self.gudang(70, 44, 85, 53, Terracotta, Roof);
         self.gudang(56, 44, 61, 53, Brick, RoofSlate);
         for (px, pz) in [(67, 33), (67, 34), (67, 47), (90, 40), (58, 33)] {
+            // Tumpukan peti/tong hias: jangan pernah di ruas jalan.
+            if di_jalan(px, pz) {
+                continue;
+            }
             self.taruh(px, 0, pz, Crate);
             self.taruh(px, 1, pz, Barrel);
         }
@@ -3336,6 +3342,10 @@ impl VoxelWorld {
             }
         }
         for (bx, bz) in [(-28, -60), (-36, -52), (-16, -64)] {
+            // Bangku taman: lewati bila dudukan menabrak ruas jalan.
+            if (bz..=bz + 2).any(|z| di_jalan(bx, z)) {
+                continue;
+            }
             self.taruh(bx, 0, bz, Log);
             self.taruh(bx, 0, bz + 2, Log);
             for dz in 0..3 {
@@ -3412,8 +3422,10 @@ impl VoxelWorld {
 
         // --- Perkebunan Timur ---
         self.gudang(76, 97, 86, 102, CreamWall, RoofSlate);
-        // Digeser barat: fasad lama menimpa cabang ruko x87..89.
-        self.bangunan(82, 110, 87, 115, Terracotta, Roof, 84, Lamp);
+        // Digeser barat dua kali: fasad lama (x82..87) masih menimpa
+        // ruas jalan vertikal x87..89 (z94..176) — termasuk atap
+        // menjorok +1. Body x81..85 + lip x80..86 kini bebas jalan.
+        self.bangunan(81, 110, 85, 114, Terracotta, Roof, 84, Lamp);
         self.bangunan(44, 98, 50, 103, TealWall, RoofTeal, 47, Gold);
         self.sawah(42, 111, 58, 119);
         self.kebun(54, 98, 61, 104);
@@ -3791,7 +3803,7 @@ impl VoxelWorld {
         .enumerate()
         {
             let h = tinggi_tanah(*x, *z);
-            if h >= 0 && self.blok_di(*x, h - 1, *z).solid() {
+            if h >= 0 && self.blok_di(*x, h - 1, *z).solid() && !di_jalan(*x, *z) {
                 self.pohon(*x, *z, h, 5, if i % 2 == 0 { 3 } else { 0 });
             }
         }
@@ -3838,7 +3850,10 @@ impl VoxelWorld {
         // Deret palem perkebunan timur (grid teratur di selatan jalan).
         for gx in (64..=84).step_by(5) {
             for gz in [112, 117] {
-                if self.blok_di(gx, 0, gz) == Block::Air && self.blok_di(gx, -1, gz).solid() {
+                if !di_jalan(gx, gz)
+                    && self.blok_di(gx, 0, gz) == Block::Air
+                    && self.blok_di(gx, -1, gz).solid()
+                {
                     self.pohon(gx, gz, 0, 5, 2);
                 }
             }
@@ -7300,7 +7315,15 @@ mod uji {
             .koridor_terpotong
             .iter()
             .take(60)
-            .map(|&(x, y, z, b)| format!("({x},{y},{z}) {b:?}"))
+            .map(|&(x, y, z, b)| {
+                // Sertakan kolom y-1..y+3 supaya asal-usul blok
+                // (dinding, atap menjorok, apa pun) langsung terbaca
+                // dari anotasi CI tanpa tebakan.
+                let kolom: Vec<String> = (-1..=3)
+                    .map(|dy| format!("y{}={:?}", y + dy, w.blok_di(x, y + dy, z)))
+                    .collect();
+                format!("({x},{y},{z}) {b:?} [{}]", kolom.join(" "))
+            })
             .collect();
         let mut ringkas: std::collections::BTreeMap<String, usize> = Default::default();
         for &(_, _, _, b) in &w.koridor_terpotong {
