@@ -50,8 +50,10 @@ jobs:
           st=${PIPESTATUS[0]}
           set -e
           if [ "$st" -ne 0 ]; then
-            grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:" /tmp/uji.log \
-              | head -n 120 | sed 's/^/::error::/'
+            # Sertakan error kompilasi (E0xxx) + lokasi --> agar terbaca
+            # lewat API anotasi bila log mentah tidak bisa diunduh.
+            grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|^error(\[[A-Z0-9]+\])?:| --> " /tmp/uji.log \
+              | head -n 160 | sed 's/^/::error::/'
             exit "$st"
           fi
       - name: cargo clippy --workspace --all-targets
