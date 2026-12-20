@@ -82,13 +82,12 @@ await new Promise((r) => statis.listen(shellPort, '0.0.0.0', r));
 // ---- server LMS (dikendalikan script untuk uji offline) ----
 let lms = null;
 function hidupkanLms() {
+  const log = createWriteStream('lms-unifikasi.log', { flags: 'a' });
   const anak = spawn('./target/debug/lms-server', [], {
     env: { ...process.env, PORT: String(lmsPort), LMS_SEED_DEMO: '1' },
-    stdio: ['ignore', 'append', 'append'],
+    // Stream tulis = mode append ke lms-unifikasi.log (bukan 'append').
+    stdio: ['ignore', log, log],
   });
-  const log = createWriteStream('lms-unifikasi.log', { flags: 'a' });
-  anak.stdout.pipe(log);
-  anak.stderr.pipe(log);
   return anak;
 }
 async function tungguSehat(timeoutMs = 60000) {
