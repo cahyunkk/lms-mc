@@ -6870,7 +6870,9 @@ mod uji {
         // Sliding: dorong diagonal ke dinding, sumbu bebas tetap jalan.
         let akhir2 = jalan(&w, vec3(-4.5, 0.0, 1.6), vec3(6.0, 0.0, -3.0), 60);
         assert!(akhir2.x > 0.5, "sliding dinding gagal: {akhir2:?}");
-        assert!(!w.menabrak(akhir2, 0.34, 1.8));
+        // Posisi hasil jalan tadi dinilai dengan radius yang sama
+        // dengan yang dipakai berjalan (0,30 = AABB pemain gameplay).
+        assert!(!w.menabrak(akhir2, 0.30, 1.8));
         // Step-assist naik 1 blok, tidak naik 2 blok.
         w.taruh(3, 0, 4, Block::Stone);
         let naik = jalan(&w, vec3(3.5, 0.0, 6.5), vec3(0.0, 0.0, -2.0), 30);
