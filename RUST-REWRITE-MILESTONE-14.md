@@ -56,13 +56,38 @@ Hasil uji perangkat Fajar tetap penentu akhir.
 - Quantisasi atlas terverifikasi boundary-safe (a=0 tetap 0,
   a≥128 tetap ≥128) — bukan penyebab alpha putus.
 
-### 4. Audit kota (prioritas 4, pembuka)
+### 4. Audit kota (prioritas 4, pembuka) — SELESAI, koridor 0 offender
 
 - Test `jalan_bebas_dari_bangunan_terpotong`: `bersihkan_koridor_jalan`
   kini merekam material bangunan (dinding/pintu/peti/tiang — bukan
   tanah/pohon) yang dimakan koridor ke `koridor_terpotong`; test
-  mengembalikan daftar koordinat lewat anotasi CI → diagnosa
-  "bangunan tepi jalan terpotong" tanpa screenshot.
+  mengembalikan daftar koordinat + kolom y-1..y+3 lewat anotasi CI →
+  diagnosa "bangunan tepi jalan terpotong" tanpa screenshot.
+- Perjalanan audit (run11 → run14): **56 → 32 → 2 → 0 offender**.
+  Akar + fix:
+  - **Gazebo** (2 klaster, 14 blok): tapak+offset tetap tanpa cek
+    jalan — kini geser otomatis ke titik terdekat yang bebas
+    (apron 1 blok, max ±10) atau dilewati.
+  - **Layar besar kampus** (10): papan Screen menutup arteri utara
+    — kini ber-celah di sel `di_jalan`/`di_trotoar`.
+  - **Bangku Taman Kota (-16,-64)** (3): loop melewati bila tapak
+    `bz..bz+2` kena jalan.
+  - **Tumpukan peti/tong (90,40)** (2): guard `di_jalan`.
+  - **Palem perkebunan (64,112)/(64,117)** (6) + pohon daftar:
+    satu-satunya loop tanpa guard `di_jalan` — ditambahkan.
+  - **Rumah Perkebunan (82..87,110..115)** (16): body menimpa
+    jalan vertikal x87..89 — digeser ke (81..85,110..114), termasuk
+    atap menjorok +1.
+  - **Lapak**: cek bebas kini mencakup peti kiri (lx-1) & tong
+    kanan (lx+3) di luar badan lapak.
+  - **Perahu Pelabuhan timur** (2, sisa terakhir): tiang+layar
+    (Terracotta hasil konversi CarpetRed) di y2..4 jatuh di cincin
+    barat — perahu digeser cx+16 → cx+22; tiang lambung lolos
+    audit karena selnya dianggap area jembatan (`inti_air`).
+  - **Penanda**: tolak bila berdiri di tengah ruas jalan.
+- Hasil run14: **0 material bangunan di koridor jalan** — jalan
+  arteri/cincin/poros bebas dari dinding, tiang, peti, layar, dan
+  pohon; vegetasi/lampu jalan sudah ber-guard sejak awal.
 
 ## Perbaikan tooling/CI
 
@@ -86,10 +111,14 @@ Hasil uji perangkat Fajar tetap penentu akhir.
 | 50588424907 | 374f18d | wrapper anotasi | gagal `pintu_interior` (radius jalan) |
 | 50589230751 | ecbffcc | radius0,30 | gagal `collision_celah` (assert0,34) |
 | 50589546233 | d01d1c9 | pooling alpha pack | gagal assert lama (fix menyusul) |
+| 50589652764 | dea251e | collision jalan r0,30 | **SUKSES semua job** |
 | 50590101875 | de3c092 | **semua pintu+alpha** | **SUKSES semua job** |
 | 50593339639 | 33f14e0 | papan tanda teks | gagal2 asumsi salah di test baru |
 | 50593979286 | 32df70d | **perbaikan test+wrapper** | **SUKSES semua job** |
-| 50594442389 | 60ff36b | audit koridor jalan | lihat catatan di bawah |
+| 50594442389 | 60ff36b | audit koridor (temuan56 blok) | verify ✗ = temuan audit (by design) |
+| 50595987444 | 3d2fc84 | gazebo geser + layar celah + penanda | verify ✗ (sisa32) |
+| 50599191788 | cc9685e | bangku/peti/palem/pohon/rumah/lapak | verify ✗ (sisa2) |
+| 50600028568 | 2fa6e5e | **perahu digeser — koridor0 offender** | **SUKSES semua job** |
 
 Test game **79** (`#[test]`) + server **21** (20 `#[test]` +1
 `#[tokio::test]`), `cargo fmt --check` dan `cargo clippy
@@ -107,10 +136,12 @@ Test game **79** (`#[test]`) + server **21** (20 `#[test]` +1
 
 ## Langkah berikutnya
 
-1. Perbaiki daftar "material bangunan di jalan" dari test audit
-   (penempatan bangunan/lapak/penanda yang menabrak ruas jalan).
-2. Lanjut prioritas4 (jalan/jembatan/dermaga/sungai/plaza/pasar
+1. ~~Perbaiki "material bangunan di jalan"~~ **SELESAI (run14 hijau,
+   koridor0 offender)**.
+2. Lanjut prioritas4 sisa (jembatan/dermaga/sungai/plaza/pasar
    bersih, spawn/fast travel kering, NPC, interior).
-3. Prioritas5-8: fisika/kamera sisa, HUD kontrol, online
+3. Prioritas2 sisa (blok custom lampu/layar/batu/dekorasi + audit
+   varian), prioritas3 (tint oak + regenerasi aset — butuh numpy),
+   lalu prioritas5-8: fisika/kamera sisa, HUD kontrol, online
    multiplayer server-authoritative, update map/kota Fajar.
 4. Uji paket di PC + Samsung Fajar (penentu akhir).
