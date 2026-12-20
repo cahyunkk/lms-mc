@@ -51,9 +51,17 @@ jobs:
           cargo clippy --workspace --all-targets 2>&1 | tee /tmp/clippy.log
           c=${PIPESTATUS[0]}
           if [ "$f" != 0 ] || [ "$st" != 0 ] || [ "$c" != 0 ]; then
-            grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|^error|^warning: unused| --> " \
-              /tmp/fmt.log /tmp/uji.log /tmp/clippy.log \
-              | head -n 200 | sed 's/^/::error::/'
+            # Terjemahkan kegagalan jadi anotasi. Bila pola umum tidak
+            # cocok (mis. diff fmt), tampilkan ekor log sebagai cadangan.
+            keluar=$(grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|^error|^warning: unused| --> |^Diff in" \
+              /tmp/fmt.log /tmp/uji.log /tmp/clippy.log 2>/dev/null || true)
+            if [ -n "$keluar" ]; then
+              echo "$keluar" | head -n 200 | sed 's/^/::error::/'
+            else
+              for lg in fmt uji clippy; do
+                tail -n 40 /tmp/$lg.log 2>/dev/null | sed "s/^/::error::[$lg] /"
+              done
+            fi
             exit 1
           fi
 
