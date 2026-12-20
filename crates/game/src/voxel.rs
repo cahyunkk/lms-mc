@@ -7124,13 +7124,21 @@ mod uji {
         // Baris 0 art 'A' kolom 0 = '.' (bit0 mati).
         let idx0 = ((gy + 1) * lebar + gx + 1) * 4;
         assert_eq!(&bytes[idx0..idx0 + 4], &[0, 0, 0, 0]);
-        // Region blok (0..288) dan sisi kanan region font tidak
-        // tersentuh.
+        // Region blok (0..288) tidak tersentuh.
         assert!(bytes[..BARIS_ATLAS * TILE_PX * lebar * 4]
             .iter()
             .all(|&b| b == 0));
-        let ku = (BARIS_ATLAS * TILE_PX * lebar + FONT_KOLOM * FONT_SEL) * 4;
-        assert!(bytes[ku..].iter().all(|&b| b == 0));
+        // Sisi kanan region font (px >= 16 kolom sel) kosong — dicek
+        // per baris, karena byte setelah px128 baris 288 memuat kembali
+        // px awal baris berikutnya (aturan run-byte tidak berlaku).
+        for py in BARIS_ATLAS * TILE_PX..TINGGI_ATLAS_PX {
+            let mulai = (py * lebar + FONT_KOLOM * FONT_SEL) * 4;
+            let panjang = (lebar - FONT_KOLOM * FONT_SEL) * 4;
+            assert!(
+                bytes[mulai..mulai + panjang].iter().all(|&b| b == 0),
+                "sisi kanan font baris {py} tidak bersih"
+            );
+        }
     }
 
     #[test]
@@ -7144,11 +7152,9 @@ mod uji {
         // Kata > 8 huruf: wrapping per karakter seperti tanda MC.
         assert_eq!(pecah_label("Pertanian"), ["PERTANIA", "N"]);
         assert_eq!(pecah_label("Permukiman Barat"), ["PERMUKIM", "AN BARAT"]);
-        // Sisa kepanjangan: baris pertama tetap berhenti di spasi.
-        assert_eq!(
-            pecah_label("Kampung Tepi Mahakam"),
-            ["KAMPUNG", "TEPI MAHA"]
-        );
+        // Sisa kepanjangan: baris pertama tetap berhenti di spasi,
+        // baris kedua ambil 8 karakter pertama sisa ("TEPI MAH").
+        assert_eq!(pecah_label("Kampung Tepi Mahakam"), ["KAMPUNG", "TEPI MAH"]);
         // Bukan ASCII dibuang aman (tanpa panic slicing byte).
         assert_eq!(pecah_label("Kampus™"), ["KAMPUS", ""]);
     }

@@ -44,12 +44,14 @@ jobs:
         # lewat API check-run annotations.
         run: |
           set +e
-          cargo test --workspace 2>&1 | tee /tmp/uji.log
+          # test-threads=1: keluaran paralel saling menimpa (baris
+          # left:/right: assert bisa hilang dari grep anotasi).
+          cargo test --workspace -- --test-threads=1 2>&1 | tee /tmp/uji.log
           st=${PIPESTATUS[0]}
           set -e
           if [ "$st" -ne 0 ]; then
-            grep -E -A2 "\.\.\. FAILED|panicked at" /tmp/uji.log \
-              | head -n 60 | sed 's/^/::error::/'
+            grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:" /tmp/uji.log \
+              | head -n 120 | sed 's/^/::error::/'
             exit "$st"
           fi
       - name: cargo clippy --workspace --all-targets
