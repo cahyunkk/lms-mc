@@ -294,51 +294,52 @@ jobs:
             echo "| Job | Hasil | Run |"
             echo "|---|---|---|"
             cat /tmp/tabel-job.md
-            echo
-            echo "## Rincian"
-            echo
-            echo "- \`cargo fmt --check\`: lulus (job verify hijau)."
-            echo "- \`cargo test --workspace\`: lulus — game79 \`#[test]\` + server21 (20 \`#[test]\` +1 \`#[tokio::test]\`)."
-            echo "- \`cargo clippy --workspace --all-targets\`: lulus (job verify hijau)."
-            echo "- Build WASM website: lulus (job wasm hijau)."
-            echo "- Build APK Android + apksigner verify: lulus (job apk hijau)."
-            echo "- Build EXE Windows + server LMS + paket ZIP: lulus (job exe hijau)."
-            echo "- Installer NSIS per-user: lulus (job exe hijau)."
-            echo "- Uji LMS login → praktik → game WASM → progres (e2e): LULUS di run ini"
-            echo "  (gerbang \`E2E_LULUS\` — login form, \`__ewWasmSiap\`, POST progres idempoten)."
-            echo "- Uji unifikasi (build run ini): LULUS bila gerbang \`UNIFIKASI_LULUS\` —"
-            echo "  shell login akun sama, misi di iframe, offline+flush, avatar sinkron."
-            echo "- Uji EXE Windows (run paket-uji ini): gerbang \`EXE_UJI_LULUS\` —"
-            echo "  layar MASUK LMS, misi tercatat di server, avatar ikut berubah."
-            echo
-            echo "## Batas kejujuran"
-            echo
-            echo "- Semua hasil di atas terbukti di **mesin build CI**, bukan di perangkat Anda."
-            echo "- **Belum teruji di PC maupun Samsung Fajar** — paket ini harus Anda coba sendiri."
-            echo "- Tidak ada deploy ke server live; paket hanya dijalankan lokal."
           } > rilis/laporan-test.md
+          cat >> rilis/laporan-test.md <<'MD'
+          ## Rincian
+
+          - `cargo fmt --check`: lulus (job verify hijau).
+          - `cargo test --workspace`: lulus — game79 `#[test]` + server21 (20 `#[test]` + 1 `#[tokio::test]`).
+          - `cargo clippy --workspace --all-targets`: lulus (job verify hijau).
+          - Build WASM website: lulus (job wasm hijau).
+          - Build APK Android + apksigner verify: lulus (job apk hijau).
+          - Build EXE Windows + server LMS + paket ZIP: lulus (job exe hijau).
+          - Installer NSIS per-user: lulus (job exe hijau).
+          - Uji LMS login → praktik → game WASM → progres (e2e): LULUS di run ini
+            (gerbang `E2E_LULUS` — login form, `__ewWasmSiap`, POST progres idempoten).
+          - Uji unifikasi (build run ini): LULUS bila gerbang `UNIFIKASI_LULUS` —
+            shell login akun sama, misi di iframe, offline+flush, avatar sinkron.
+          - Uji EXE Windows (run paket-uji ini): gerbang `EXE_UJI_LULUS` —
+            layar MASUK LMS, misi tercatat di server, avatar ikut berubah.
+
+          ## Batas kejujuran
+
+          - Semua hasil di atas terbukti di **mesin build CI**, bukan di perangkat Anda.
+          - **Belum teruji di PC maupun Samsung Fajar** — paket ini harus Anda coba sendiri.
+          - Tidak ada deploy ke server live; paket hanya dijalankan lokal.
+          MD
           echo "::notice::R6 laporan"
           (cd rilis && sha256sum * > SHA256SUMS.txt)
           echo "::notice::R7 checksum"
-          {
-            echo "## Isi paket"
-            echo
-            echo "- \`EntrepreneurWorld-v0.14.0.apk\` — APK Android terbaru."
-            echo "- \`EntrepreneurWorld-Setup-Windows.zip\` — Installer Windows (NSIS per-user) dibungkus ZIP."
-            echo "- \`LMS-Website-Windows.zip\` — website LMS siap jalan lokal di Windows (\`lms-server.exe\` + \`static/\` + BACA-DULU)."
-            echo "- \`EntrepreneurWorld-App-Mandiri.zip\` — EXE game mandiri (bonus)."
-            echo "- \`Screenshot-Uji.zip\` — desktop: spawn, pintu 1x2 (dekat + buka/tutup), papan tanda berteks, jalan/kota; HP: HUD mobile sentuh; LMS: Praktik Simulasi (login→game).; EXE: login LMS → dasbor → misi → avatar (capture-exe-uji).""
-            echo "- \`laporan-test.md\` — hasil fmt/test/clippy/build/e2e di CI."
-            echo "- \`SHA256SUMS.txt\` — checksum SHA-256 semua berkas di atas."
-            echo
-            echo "## Cara singkat"
-            echo
-            echo "1. APK: salin ke HP, izinkan sumber tidak dikenal, buka."
-            echo "2. Setup: ekstrak ZIP, jalankan \`EntrepreneurWorld-Installer.exe\`."
-            echo "3. LMS: ekstrak ZIP, ikuti \`BACA-DULU.txt\` (jalankan \`lms-server.exe\`, buka http://127.0.0.1:3100)."
-            echo
-            echo "> **Jujur:** paket ini terbukti lolos build & uji di CI, tetapi **belum teruji di PC/Samsung Fajar**. Hasil uji di perangkat Anda tetap penentu. Tidak ada deploy ke server live."
-          } > /tmp/notes.md
+          cat > /tmp/notes.md <<'MD'
+          ## Isi paket
+
+          - `EntrepreneurWorld-v0.14.0.apk` — APK Android terbaru.
+          - `EntrepreneurWorld-Setup-Windows.zip` — Installer Windows (NSIS per-user) dibungkus ZIP.
+          - `LMS-Website-Windows.zip` — website LMS siap jalan lokal di Windows (`lms-server.exe` + `static/` + BACA-DULU).
+          - `EntrepreneurWorld-App-Mandiri.zip` — EXE game mandiri (bonus).
+          - `Screenshot-Uji.zip` — desktop: spawn, pintu 1x2 (dekat + buka/tutup), papan bantah berteks, jalan/kota; HP: HUD mobile sentuh; LMS: Praktik Simulasi (login→game); EXE: login LMS → dasbor → misi → avatar (capture-exe-uji).
+          - `laporan-test.md` — hasil fmt/test/clippy/build/e2e di CI.
+          - `SHA256SUMS.txt` — checksum SHA-256 semua berkas di atas.
+
+          ## Cara singkat
+
+          1. APK: salin ke HP, izinkan sumber tidak dikenal, buka.
+          2. Setup: ekstrak ZIP, jalankan `EntrepreneurWorld-Installer.exe`.
+          3. LMS: ekstrak ZIP, ikuti `BACA-DULU.txt` (jalankan `lms-server.exe`, buka http://127.0.0.1:3100).
+
+          > **Jujur:** paket ini terbukti lolos build & uji di CI, tetapi **belum teruji di PC/Samsung Fajar**. Hasil uji di perangkat Anda tetap penentu. Tidak ada deploy ke server live.
+          MD
           echo "::notice::R8 notes"
           TAG="paket-uji-v0.14.0-$(date -u +%Y%m%d)-${RUN_ID}"
           echo "::notice::R9 sebelum release create tag=$TAG target=$HEAD_SHA"
