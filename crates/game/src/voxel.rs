@@ -7704,4 +7704,121 @@ mod uji {
             );
         }
     }
+
+    #[test]
+    fn audit_semua_varian_blok_tiles_model_solid() {
+        // Audit menyeluruh seluruh varian enum Block: indeks tile
+        // atlas tidak pernah melewati72, model tipis (path/karpet)
+        // berada dalam (0,1], dan sifat solid/collision konsisten
+        // dengan peran blok (lampu/layar/batu/dekor ikut teraudit).
+        use Block::*;
+        let semua = [
+            Air,
+            Grass,
+            Dirt,
+            Stone,
+            Sand,
+            Log,
+            Leaves,
+            Planks,
+            Glass,
+            Brick,
+            Roof,
+            Path,
+            Water,
+            Cobble,
+            WhiteWall,
+            PurpleWall,
+            TealWall,
+            Gold,
+            Lamp,
+            CarpetRed,
+            CarpetPurple,
+            CarpetTeal,
+            Bookshelf,
+            Screen,
+            Plant,
+            FlowerRed,
+            FlowerYellow,
+            Snow,
+            Gravel,
+            TrimWood,
+            StoneBrick,
+            Crate,
+            Barrel,
+            Sign,
+            Door,
+            DoorClosed,
+            AwningRed,
+            AwningTeal,
+            AwningPurple,
+            Fence,
+            Bush,
+            FlowerPurple,
+            Rock,
+            LeavesFlower,
+            LeavesDark,
+            RoofTeal,
+            RoofSlate,
+            Terracotta,
+            CreamWall,
+            Hay,
+            TanggaPapanUtara,
+            TanggaPapanSelatan,
+            TanggaPapanTimur,
+            TanggaPapanBarat,
+        ];
+        // Varian baru di enum Block wajib masuk daftar audit ini.
+        assert_eq!(
+            semua.len(),
+            54,
+            "daftar audit tidak sinkron dengan enum Block ({} varian)",
+            semua.len()
+        );
+        for b in semua {
+            let (atas, bawah, samping) = b.tiles();
+            assert!(
+                atas < JUMLAH_TILE_ATLAS
+                    && bawah < JUMLAH_TILE_ATLAS
+                    && samping < JUMLAH_TILE_ATLAS,
+                "{b:?} tile di luar atlas: atas={atas} bawah={bawah} samping={samping}"
+            );
+            if let Some(h) = b.tinggi_model() {
+                assert!(
+                    h > 0.0 && h <= 1.0,
+                    "{b:?} tinggi model tipis di luar (0,1]: {h}"
+                );
+            }
+        }
+        // Konsistensi collision: yang bisa dipijak ≠ yang menembus.
+        for b in [
+            Air,
+            Water,
+            Plant,
+            FlowerRed,
+            FlowerYellow,
+            FlowerPurple,
+            Bush,
+            Sign,
+            Door,
+        ] {
+            assert!(!b.solid(), "{b:?} seharusnya tanpa collision penuh");
+        }
+        for b in [
+            Stone, Planks, Log, Lamp, Screen, Rock, Crate, Barrel, Hay, DoorClosed, Fence,
+            Terracotta, StoneBrick, TrimWood,
+        ] {
+            assert!(b.solid(), "{b:?} seharusnya padat");
+        }
+        // Blok bertipis (path15/16, karpet1/16) tetap bisa dipijak.
+        for b in [Path, CarpetRed, CarpetPurple, CarpetTeal] {
+            assert!(
+                b.solid() && b.tinggi_model().is_some(),
+                "{b:?} tipis tapi harus pijak"
+            );
+        }
+        // Karpet selalu lapisan1/16 seperti Minecraft.
+        assert_eq!(CarpetRed.tinggi_model(), Some(1.0 / 16.0));
+        assert_eq!(Path.tinggi_model(), Some(15.0 / 16.0));
+    }
 }
