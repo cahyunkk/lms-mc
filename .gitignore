@@ -21,3 +21,7 @@ entrepreneur-world-save.txt
 minecraft-lokal.txt
 *.muse-github-snapshot-sync.json
 *.muse-github-snapshot-sync.json.tmp-*
+
+# Hasil restore binary-pack (b64 di binary-pack/; jangan commit PNG-nya)
+crates/game/assets-original/**/*.png
+app-android/res/

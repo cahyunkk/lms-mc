@@ -267,6 +267,9 @@ pub const DISTRIK: &[Distrik] = &[
     },
 ];
 pub const JUMLAH_DISTRIK: usize = DISTRIK.len();
+/// Indeks `DISTRIK` pertama yang berada di luar kota (dipanggil
+/// `distrik_luar`); 18 entri sebelumnya = distrik dalam kota.
+pub const DISTRIK_LUAR_AWAL: usize = 18;
 
 /// Pad rata distrik (x0, z0, x1, z1, jenis permukaan):
 /// 0 rumput, 1 paving kota, 2 kerikil/logistik. Di dalam pad tanah
@@ -712,6 +715,10 @@ pub struct VoxelWorld {
     /// Blokstate pintu (facing + hinge) per sel daun. Sel tanpa entri
     /// memakai `StatePintu::default()` (Selatan + Kiri).
     pintu_state: HashMap<(i32, i32, i32), StatePintu>,
+    /// Teks papan tanda per sel (maksimum 2 baris, huruf besar).
+    /// Diisi saat generasi dunia: nama distrik, gudang, kampus,
+    /// penunjuk plaza. Papan tanpa entri tetap polos.
+    teks_tanda: HashMap<(i32, i32, i32), [String; 2]>,
     /// Sel dek/rel/tangga jembatan yang disengaja di koridor jalan.
     sel_jembatan: std::collections::HashSet<(i32, i32, i32)>,
     /// Jumlah muka pada chunk yang saat ini termesh di cache.
@@ -962,6 +969,7 @@ impl VoxelWorld {
             jumlah_interior: 0,
             pintu_bangunan: Vec::new(),
             pintu_state: HashMap::new(),
+            teks_tanda: HashMap::new(),
             sel_jembatan: std::collections::HashSet::new(),
             jumlah_muka: 0,
             jumlah_chunk: 0,
@@ -2864,6 +2872,7 @@ impl VoxelWorld {
         for (px, pz) in [(-2, -8), (2, 17)] {
             self.isi_kotak(ivec3(px, 0, pz), ivec3(px, 1, pz), Block::Log);
             self.taruh(px, 2, pz, Block::Sign);
+            self.sisip_tanda(px, 2, pz, "Plaza");
         }
         // Lapak plaza lama ikut terhitung sebagai bangunan.
         self.jumlah_bangunan += 4;
@@ -2917,8 +2926,12 @@ impl VoxelWorld {
     /// bongkar-muat besar di fasad selatan, dermaga muat + peti/tong.
     #[allow(clippy::too_many_arguments)]
     fn gudang(&mut self, x0: i32, z0: i32, x1: i32, z1: i32, dinding: Block, atap: Block) {
-        let pintu_x = (x0 + x1) / 2;
+        // Clamp identik dengan bangunan_tinggi supaya koordinat tanda
+        // di atas pintu sama persis dengan blok Sign yang dipasang.
+        let pintu_x = ((x0 + x1) / 2).clamp(x0 + 1, (x1 - 2).max(x0 + 1));
         self.bangunan_tinggi(x0, z0, x1, z1, 6, dinding, atap, pintu_x, Block::Sign);
+        // Papan tanda di atas pintu (dipasang bangunan_tinggi).
+        self.sisip_tanda(pintu_x, 4, z1 + 1, "Gudang & Logistik");
         // Bukaan pintu bongkar-muat besar 3x3 + rel atas trim;
         // pasang_daun_pintu memulihkan daun 1x2 di kolom tengah,
         // jadi hasil akhirnya daun di tengah lubang lebar simetris.
@@ -3081,7 +3094,8 @@ impl VoxelWorld {
     }
 
     /// Penanda distrik: tiang papan tanda + blok warna distrik.
-    fn penanda(&mut self, x: i32, z: i32, warna: Block) {
+    /// `nama` dicetak di papan (2 baris x 8 huruf).
+    fn penanda(&mut self, x: i32, z: i32, warna: Block, nama: &str) {
         let warna = match warna {
             Block::CarpetRed => Block::Terracotta,
             Block::CarpetPurple => Block::PurpleWall,
@@ -3093,6 +3107,7 @@ impl VoxelWorld {
         }
         self.isi_kotak(ivec3(x, 0, z), ivec3(x, 1, z), Block::Log);
         self.taruh(x, 2, z, Block::Sign);
+        self.sisip_tanda(x, 2, z, nama);
         self.taruh(x, 3, z, warna);
     }
 
@@ -3117,7 +3132,7 @@ impl VoxelWorld {
         }
         self.lapak(-60, 12, AwningRed, Gold);
         self.lapak(-54, 12, AwningTeal, Hay);
-        self.penanda(-52, 8, CarpetRed);
+        self.penanda(-52, 8, CarpetRed, "Pasar Besar");
 
         // --- Bank & Koperasi (timur laut plaza) ---
         self.bangunan_tinggi(38, -50, 50, -41, 8, WhiteWall, RoofSlate, 44, Gold);
@@ -3133,7 +3148,7 @@ impl VoxelWorld {
         self.isi_kotak(ivec3(43, 0, -40), ivec3(45, 0, -38), CarpetRed);
         self.taruh(40, 0, -38, Gold);
         self.taruh(58, 0, -38, Crate);
-        self.penanda(51, -33, TealWall);
+        self.penanda(51, -33, TealWall, "Bank & Koperasi");
 
         // --- Gudang & Logistik (timur selatan) ---
         self.gudang(70, 28, 85, 36, CreamWall, RoofSlate);
@@ -3143,7 +3158,7 @@ impl VoxelWorld {
             self.taruh(px, 0, pz, Crate);
             self.taruh(px, 1, pz, Barrel);
         }
-        self.penanda(69, 43, Hay);
+        self.penanda(69, 43, Hay, "Gudang & Logistik");
 
         // --- Sentra Kuliner (barat daya) ---
         self.bangunan(-72, 32, -67, 37, Terracotta, Roof, -69, AwningRed);
@@ -3170,7 +3185,7 @@ impl VoxelWorld {
             self.taruh(mx - 1, 0, mz, Crate);
             self.taruh(mx + 1, 0, mz, Crate);
         }
-        self.penanda(-48, 37, AwningRed);
+        self.penanda(-48, 37, AwningRed, "Sentra Kuliner");
 
         // --- Studio Kreatif (timur laut jauh) ---
         self.bangunan_tinggi(42, -86, 52, -78, 7, PurpleWall, RoofSlate, 47, PurpleWall);
@@ -3184,7 +3199,7 @@ impl VoxelWorld {
         // Tangga naik panggung studio dari kedua sisi.
         self.taruh(36, 0, -76, TanggaPapanTimur);
         self.taruh(46, 0, -76, TanggaPapanBarat);
-        self.penanda(61, -67, PurpleWall);
+        self.penanda(61, -67, PurpleWall, "Studio Kreatif");
 
         // --- Permukiman Barat: 8 rumah dua deret + kebun ---
         let dinding_rumah = [WhiteWall, CreamWall, TealWall, Terracotta];
@@ -3213,7 +3228,7 @@ impl VoxelWorld {
         }
         self.kebun(-82, -47, -70, -42);
         self.kebun(-58, -47, -46, -42);
-        self.penanda(-61, -67, CarpetTeal);
+        self.penanda(-61, -67, CarpetTeal, "Permukiman Barat");
 
         // --- Ruko Timur: 4 ruko menghadap poros tengah ---
         self.bangunan_tinggi(76, -20, 84, -12, 6, CreamWall, Roof, 80, AwningRed);
@@ -3222,7 +3237,7 @@ impl VoxelWorld {
         self.bangunan(90, 10, 98, 17, WhiteWall, Roof, 94, Gold);
         self.lapak(78, -8, AwningRed, Gold);
         self.lapak(92, -8, AwningTeal, Hay);
-        self.penanda(85, 8, CarpetPurple);
+        self.penanda(85, 8, CarpetPurple, "Ruko Timur");
 
         // --- Taman Kota: gazebo, kolam (terrain), petak bunga, bangku ---
         self.gazebo(-24, -58);
@@ -3246,7 +3261,7 @@ impl VoxelWorld {
                 self.taruh(bx, 1, bz + dz, Planks);
             }
         }
-        self.penanda(-29, -61, CarpetTeal);
+        self.penanda(-29, -61, CarpetTeal, "Taman Kota");
 
         // --- Dermaga Mahakam (tepi utara sungai besar) ---
         self.gudang(-20, 59, -12, 64, CreamWall, RoofSlate);
@@ -3271,7 +3286,7 @@ impl VoxelWorld {
                 }
             }
         }
-        self.penanda(3, 65, TealWall);
+        self.penanda(3, 65, TealWall, "Dermaga Mahakam");
 
         // --- Kampung Tepi Mahakam (selatan sungai) ---
         for (i, (hx, hz)) in [
@@ -3298,7 +3313,7 @@ impl VoxelWorld {
         }
         self.dermaga(-7, 90, 97);
         self.perahu(-12, 88, CarpetRed);
-        self.penanda(3, 103, Hay);
+        self.penanda(3, 103, Hay, "Kampung");
 
         // --- Pertanian (barat daya, seberang sungai) ---
         self.gudang(-84, 97, -74, 102, Brick, Roof);
@@ -3312,7 +3327,7 @@ impl VoxelWorld {
             self.taruh(px, 0, pz, Hay);
         }
         self.taruh(-68, 1, 102, Hay);
-        self.penanda(-61, 103, CarpetTeal);
+        self.penanda(-61, 103, CarpetTeal, "Pertanian");
 
         // --- Perkebunan Timur ---
         self.gudang(76, 97, 86, 102, CreamWall, RoofSlate);
@@ -3328,7 +3343,7 @@ impl VoxelWorld {
             self.taruh(px, 0, pz, Hay);
             self.taruh(px + 1, 0, pz, Crate);
         }
-        self.penanda(61, 103, CarpetTeal);
+        self.penanda(61, 103, CarpetTeal, "Perkebunan Timur");
 
         // --- Milestone 12: distrik cincin luar dunia 512 ---
         self.bangkitkan_distrik_luar();
@@ -3436,7 +3451,9 @@ impl VoxelWorld {
                 2 | 5 | 6 if i % 2 == 0 => self.gudang(x0, z0, x1, z1, d, a),
                 // Kampus: gedung bertingkat.
                 1 if i % 2 == 0 => {
-                    self.bangunan_tinggi(x0, z0, x1, z1, 7, d, a, x0 + lebar / 2 - 1, Sign)
+                    self.bangunan_tinggi(x0, z0, x1, z1, 7, d, a, x0 + lebar / 2 - 1, Sign);
+                    let px = (x0 + lebar / 2 - 1).clamp(x0 + 1, (x1 - 2).max(x0 + 1));
+                    self.sisip_tanda(px, 4, z1 + 1, "Kampus");
                 }
                 // Taman danau: hanya 4 bangunan, sisanya gazebo/bunga.
                 3 if i % 2 == 1 => {}
@@ -3449,7 +3466,12 @@ impl VoxelWorld {
         self.lapak(cx - 11, cz + 5, AwningRed, Gold);
         self.lapak(cx + 8, cz + 5, AwningTeal, Hay);
         self.lapak(cx - 11, cz - 8, AwningPurple, CarpetRed);
-        self.penanda(cx + 4, cz + 4, warna_penanda);
+        self.penanda(
+            cx + 4,
+            cz + 4,
+            warna_penanda,
+            DISTRIK[DISTRIK_LUAR_AWAL + jenis].nama,
+        );
         match jenis {
             3 => {
                 // Taman Danau Barat: gazebo + petak bunga tepi danau.
@@ -4564,7 +4586,12 @@ impl VoxelWorld {
 
     /// Papan tanda berdiri: papan 1 x 0,5 setebal 2/16 di tengah
     /// blok + tiang kecil, bukan kubus penuh. Tanpa collision.
+    /// Bila sel punya entri `teks_tanda`, dua muka papan diberi
+    /// glyph font 5x7 (region font pada atlas yang sama, jenis 4).
     fn tambah_papan_tanda(&self, entri: &mut BufferChunk, x: i32, y: i32, z: i32) {
+        if let Some(teks) = self.teks_tanda.get(&(x, y, z)) {
+            self.tambah_teks_tanda(entri, x, y, z, teks);
+        }
         let (x, y, z) = (x as f32, y as f32, z as f32);
         let tile = Block::Sign.tiles().2;
         self.tambah_kotak_model(
@@ -4587,6 +4614,107 @@ impl VoxelWorld {
             tile,
             0.0,
         );
+    }
+
+    /// Teks papan tanda: quad glyph per huruf di kedua muka papan
+    /// (selatan +z dan utara -z), membaca dengan benar dari kedua
+    /// sisi. Satu baris dipusatkan; dua baris memakai dua deret
+    /// simetris di dalam papan y+0.25..0.75.
+    fn tambah_teks_tanda(
+        &self,
+        entri: &mut BufferChunk,
+        x: i32,
+        y: i32,
+        z: i32,
+        teks: &[String; 2],
+    ) {
+        // Skala dunia per texel font: sel 8 texel = 5/32 blok.
+        const TEXEL: f32 = 5.0 / 256.0;
+        const ART_W: f32 = 5.0 * TEXEL;
+        const ART_H: f32 = 7.0 * TEXEL;
+        const ADV: f32 = 6.0 * TEXEL;
+        let aktif: Vec<&String> = teks.iter().filter(|s| !s.is_empty()).collect();
+        if aktif.is_empty() {
+            return;
+        }
+        let (bx, by, bz) = (x as f32, y as f32, z as f32);
+        // Deret baris: satu baris di pusat papan, dua baris simetris
+        // (baris atas y+168/256, baris bawah y+123/256).
+        let atas: &[f32] = if aktif.len() == 1 {
+            &[by + 0.5 + ART_H / 2.0]
+        } else {
+            &[by + 168.0 / 256.0, by + 123.0 / 256.0]
+        };
+        for (i_baris, baris) in aktif.iter().enumerate() {
+            let glyph: Vec<usize> = baris
+                .chars()
+                .map(|c| c.to_ascii_uppercase())
+                .filter_map(|c| crate::font_teks::KUNCI.iter().position(|&k| k == c as u8))
+                .take(8)
+                .collect();
+            if glyph.is_empty() {
+                continue;
+            }
+            let mulai = bx + 0.5 - (glyph.len() as f32) * ADV / 2.0;
+            let top = atas[i_baris];
+            let bottom = top - ART_H;
+            for (i, &kunci) in glyph.iter().enumerate() {
+                let (u0, v0, u1, v1) = uv_glyph(kunci);
+                let gx0 = mulai + i as f32 * ADV + (ADV - ART_W) / 2.0;
+                let gx1 = gx0 + ART_W;
+                // (sudut, uv, normal, muka terbalik): selatan dibaca
+                // dari +z (kanan layar = +x), utara dari -z (kanan
+                // layar = -x) sehingga teks tidak terbalik.
+                let muka = [
+                    (
+                        [
+                            (gx0, bottom, u0, v1),
+                            (gx1, bottom, u1, v1),
+                            (gx1, top, u1, v0),
+                            (gx0, top, u0, v0),
+                        ],
+                        [0.0, 0.0, 1.0],
+                        bz + 9.0 / 16.0 + 0.004,
+                        false,
+                    ),
+                    (
+                        [
+                            (gx1, bottom, u0, v1),
+                            (gx0, bottom, u1, v1),
+                            (gx0, top, u1, v0),
+                            (gx1, top, u0, v0),
+                        ],
+                        [0.0, 0.0, -1.0],
+                        bz + 7.0 / 16.0 - 0.004,
+                        false,
+                    ),
+                ];
+                for (sudut, normal, z_teks, _) in muka {
+                    let dasar = entri.0.len() as u32;
+                    for (px, py, u, v) in sudut {
+                        entri.0.push(Vertex {
+                            position: vec3(px, py, z_teks),
+                            uv: vec2(u, v),
+                            color: [255, 255, 255, 255],
+                            // Jenis 4 = cutout biner (seperti kaca):
+                            // piksel transparan di-discard, tanpa
+                            // goyang/blend — teks ikut bucket opak.
+                            normal: vec4(normal[0], normal[1], normal[2], 4.0),
+                        });
+                    }
+                    entri
+                        .1
+                        .extend([dasar, dasar + 1, dasar + 2, dasar, dasar + 2, dasar + 3]);
+                }
+            }
+        }
+    }
+
+    /// Catat teks papan tanda untuk sel (nama distrik/gudang/kampus/
+    /// penunjuk). Teks dipecah maksimum 2 baris x 8 karakter huruf
+    /// besar — muat di papan 1 blok dengan lebar maju glyph 6 texel.
+    fn sisip_tanda(&mut self, x: i32, y: i32, z: i32, teks: &str) {
+        self.teks_tanda.insert((x, y, z), pecah_label(teks));
     }
 
     fn tambah_blok(&self, entri: &mut BufferChunk, x: i32, y: i32, z: i32, blok: Block) {
@@ -4974,7 +5102,9 @@ void main() {
         float t = kamera_waktu.w;
         // Pangkal diam menempel tanah, hanya ujung atas bergoyang.
         // Bobot dari posisi V lokal tile (atas tile = ujung).
-        float bobot = clamp(1.0 - fract(texcoord.y * 9.0), 0.0, 1.0);
+        // 10.5 = TINGGI_ATLAS_PX/TILE_PX (336/32): tinggi tile dalam
+        // satuan v setelah region font menambah tinggi atlas.
+        float bobot = clamp(1.0 - fract(texcoord.y * 10.5), 0.0, 1.0);
         bobot *= bobot;
         pos.x += sin(t * 1.4 + position.x * 0.8 + position.z * 0.6) * 0.035 * bobot;
         pos.z += cos(t * 1.1 + position.z * 0.7) * 0.025 * bobot;
@@ -5008,11 +5138,14 @@ void main() {
         // satu frame (impor mengambil frame pertama strip), jadi
         // penggantinya drift UV sangat kecil di dalam sel tile,
         // bukan geseran besar yang terlihat meluncur aneh.
-        vec2 sel = floor(uv * vec2(8.0, 9.0)) / vec2(8.0, 9.0);
-        vec2 lokal = fract(uv * vec2(8.0, 9.0));
+        // Grid 8 x 10.5: 10.5 = TINGGI_ATLAS_PX/TILE_PX (336/32),
+        // yaitu tinggi tile dalam satuan v sejak atlas bertambah
+        // region font teks papan tanda.
+        vec2 sel = floor(uv * vec2(8.0, 10.5)) / vec2(8.0, 10.5);
+        vec2 lokal = fract(uv * vec2(8.0, 10.5));
         lokal.y = fract(lokal.y + t * 0.008);
         lokal.x = fract(lokal.x + sin(t * 0.5 + v_pos.z * 0.6) * 0.008);
-        uv2 = sel + lokal / vec2(8.0, 9.0);
+        uv2 = sel + lokal / vec2(8.0, 10.5);
     }
     vec4 tex = texture2D(Texture, uv2);
     float jarak_awal = length(v_pos - kamera_waktu.xyz);
@@ -5069,7 +5202,7 @@ vertex RasterizerData vertexShader(Vertex v [[stage_in]], constant Uniforms& u [
     float3 pos = v.position;
     if (v.normal.w > 2.5 && v.normal.w < 3.5) {
         float t = u.kamera_waktu.w;
-        float bobot = clamp(1.0 - fract(v.texcoord.y * 9.0), 0.0, 1.0);
+        float bobot = clamp(1.0 - fract(v.texcoord.y * 10.5), 0.0, 1.0);
         bobot *= bobot;
         pos.x += sin(t * 1.4 + v.position.x * 0.8 + v.position.z * 0.6) * 0.035 * bobot;
         pos.z += cos(t * 1.1 + v.position.z * 0.7) * 0.025 * bobot;
@@ -5091,11 +5224,11 @@ fragment float4 fragmentShader(RasterizerData in [[stage_in]],
     float t = u.kamera_waktu.w;
     bool air = in.v_normal.w > 0.5 && in.v_normal.w < 1.5;
     if (air) {
-        float2 sel = floor(in.uv * float2(8.0, 9.0)) / float2(8.0, 9.0);
-        float2 lokal = fract(in.uv * float2(8.0, 9.0));
+        float2 sel = floor(in.uv * float2(8.0, 10.5)) / float2(8.0, 10.5);
+        float2 lokal = fract(in.uv * float2(8.0, 10.5));
         lokal.y = fract(lokal.y + t * 0.008);
         lokal.x = fract(lokal.x + sin(t * 0.5 + in.v_pos.z * 0.6) * 0.008);
-        uv2 = sel + lokal / float2(8.0, 9.0);
+        uv2 = sel + lokal / float2(8.0, 10.5);
     }
     float4 tex = Texture.sample(TextureSmplr, uv2);
     float jarak_awal = length(in.v_pos - u.kamera_waktu.xyz);
@@ -5173,12 +5306,22 @@ const TILE_PX: usize = 32;
 /// atlas (uv_tile + buat_atlas_dengan mengikuti konstanta ini).
 const JUMLAH_TILE_ATLAS: usize = 72;
 const BARIS_ATLAS: usize = JUMLAH_TILE_ATLAS / TILE_PER_BARIS;
+/// Region font teks papan tanda di BAWAH baris blok pada atlas yang
+/// sama (satu tekstur, satu mesh): sel 8x8 px, 16 kolom x 6 baris.
+const FONT_SEL: usize = 8;
+const FONT_KOLOM: usize = 16;
+const FONT_BARIS: usize = 6;
+const FONT_TINGGI_PX: usize = FONT_SEL * FONT_BARIS;
+/// Tinggi total atlas blok + font (288 + 48 = 336 px). Semua UV dan
+/// konstanta shader (grid air/goyangan `10.5 = 336/32`) wajib memakai
+/// angka ini, bukan `BARIS_ATLAS` semata.
+const TINGGI_ATLAS_PX: usize = BARIS_ATLAS * TILE_PX + FONT_TINGGI_PX;
 
 fn uv_tile(tile: usize) -> (f32, f32, f32, f32) {
     let kolom = (tile % TILE_PER_BARIS) as f32;
     let baris = (tile / TILE_PER_BARIS) as f32;
     let lebar_atlas = (TILE_PER_BARIS * TILE_PX) as f32;
-    let tinggi_atlas = (BARIS_ATLAS * TILE_PX) as f32;
+    let tinggi_atlas = TINGGI_ATLAS_PX as f32;
     // Inset setengah piksel seni agar tidak bleeding antar tile.
     let inset = 0.5 / lebar_atlas;
     let u0 = kolom * TILE_PX as f32 / lebar_atlas + inset;
@@ -5186,6 +5329,89 @@ fn uv_tile(tile: usize) -> (f32, f32, f32, f32) {
     let v0 = baris * TILE_PX as f32 / tinggi_atlas + inset;
     let v1 = (baris + 1.0) * TILE_PX as f32 / tinggi_atlas - inset;
     (u0, v0, u1, v1)
+}
+
+/// Gambar glif font putih ke buffer RGBA atlas pada region di bawah
+/// baris blok (kanvas sel 8x8, art 5x7 di offset (1,1) — cocok dengan
+/// `uv_glyph`). Murni (tanpa GPU) supaya bisa diuji langsung.
+fn raster_font_teks(bytes: &mut [u8], lebar: usize) {
+    for (i, glif) in crate::font_teks::FONT_GLYPH.iter().enumerate() {
+        let gx = (i % FONT_KOLOM) * FONT_SEL;
+        let gy = BARIS_ATLAS * TILE_PX + (i / FONT_KOLOM) * FONT_SEL;
+        for (kolom, byte) in glif.iter().enumerate() {
+            for baris in 0..7u32 {
+                if (byte >> baris) & 1 == 1 {
+                    let idx = ((gy + 1 + baris as usize) * lebar + gx + 1 + kolom) * 4;
+                    bytes[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
+                }
+            }
+        }
+    }
+}
+
+/// Pecah label papan tanda menjadi maksimum 2 baris x 8 karakter.
+/// Huruf dijadikan besar (font hanya punya glif kapital). Utama:
+/// pindah di spasi supaya kata tidak terpotong; bila sisa tidak
+/// muat di baris kedua (atau kata pertama > 8), wrapping per
+/// karakter seperti tanda Minecraft.
+fn pecah_label(teks: &str) -> [String; 2] {
+    let polos: String = teks
+        .to_uppercase()
+        .chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .collect();
+    let bersih = polos.split_whitespace().collect::<Vec<_>>().join(" ");
+    if bersih.len() <= 8 {
+        return [bersih, String::new()];
+    }
+    let mut baris0 = String::new();
+    let mut habis = 0usize;
+    for (i, kata) in bersih.split(' ').enumerate() {
+        if baris0.len() + kata.len() + usize::from(!baris0.is_empty()) <= 8 {
+            if !baris0.is_empty() {
+                baris0.push(' ');
+            }
+            baris0.push_str(kata);
+            habis = i + 1;
+        } else {
+            break;
+        }
+    }
+    let sisa = bersih.split(' ').skip(habis).collect::<Vec<_>>().join(" ");
+    if !baris0.is_empty() {
+        // Baris pertama sudah berhenti di spasi; baris kedua mengambil
+        // sisa sebanyak 8 karakter (kelebihan > 16 karakter hilang).
+        let b1 = sisa.chars().take(8).collect::<String>();
+        return [baris0, b1.trim_end().to_string()];
+    }
+    // Kata pertama tidak muat sama sekali: wrapping per karakter
+    // seperti tanda Minecraft.
+    let potong = bersih[..8].rfind(' ').filter(|&p| p > 0).unwrap_or(8);
+    let b0 = bersih[..potong].to_string();
+    let b1 = bersih[potong..]
+        .trim_start()
+        .chars()
+        .take(8)
+        .collect::<String>();
+    [b0, b1.trim_end().to_string()]
+}
+
+/// UV art glif font (5x7 px di dalam sel 8x8, offset (1,1)) pada
+/// region font di bawah baris blok. Tanpa inset: tetangga sel adalah
+/// piksel transparan, jadi tidak mungkin bleeding.
+fn uv_glyph(kunci: usize) -> (f32, f32, f32, f32) {
+    let kolom = (kunci % FONT_KOLOM) as f32;
+    let baris = (kunci / FONT_KOLOM) as f32;
+    let lebar_atlas = (TILE_PER_BARIS * TILE_PX) as f32;
+    let tinggi_atlas = TINGGI_ATLAS_PX as f32;
+    let px0 = kolom * FONT_SEL as f32 + 1.0;
+    let py0 = (BARIS_ATLAS * TILE_PX) as f32 + baris * FONT_SEL as f32 + 1.0;
+    (
+        px0 / lebar_atlas,
+        py0 / tinggi_atlas,
+        (px0 + 5.0) / lebar_atlas,
+        (py0 + 7.0) / tinggi_atlas,
+    )
 }
 
 type Rgba = [u8; 4];
@@ -5623,14 +5849,11 @@ fn piksel_tile(tile: usize, px: usize, py: usize) -> Rgba {
                 variasi([164, 128, 82], 7)
             }
         }
-        // Papan tanda: papan kayu berbingkai + garis cat (tanpa teks).
+        // Papan tanda: papan kayu berbingkai POLOS — teks asli
+        // digambar engine dari font 5x7 (font_teks), bukan garis cat.
         43 => {
             if px < 3 || py < 3 || px > 28 || py > 28 {
                 variasi([96, 68, 42], 5)
-            } else if ((9..=12).contains(&py) && (7..=24).contains(&px))
-                || ((17..=19).contains(&py) && (10..=21).contains(&px))
-            {
-                variasi([250, 240, 214], 4)
             } else {
                 papan([150, 108, 64], [110, 78, 44])
             }
@@ -5822,7 +6045,7 @@ fn tiles_pack() -> &'static [(usize, Vec<u8>)] {
 /// Tile impor yang ukurannya salah diabaikan (tetap bawaan/pack).
 fn buat_atlas_dengan(tiles_impor: Option<&[(usize, Vec<u8>)]>) -> Texture2D {
     let lebar = TILE_PER_BARIS * TILE_PX;
-    let tinggi = BARIS_ATLAS * TILE_PX;
+    let tinggi = TINGGI_ATLAS_PX;
     let mut bytes = vec![0u8; lebar * tinggi * 4];
     for tile in 0..JUMLAH_TILE_ATLAS {
         let ox = (tile % TILE_PER_BARIS) * TILE_PX;
@@ -5931,6 +6154,7 @@ fn buat_atlas_dengan(tiles_impor: Option<&[(usize, Vec<u8>)]>) -> Texture2D {
             }
         }
     }
+    raster_font_teks(&mut bytes, lebar);
     let gambar = Image {
         bytes,
         width: lebar as u16,
@@ -6489,8 +6713,13 @@ mod uji {
         );
         // Shader: goyangan tanaman berbobot V lokal agar pangkal diam;
         // cutout alpha-test tetap aktif untuk jenis tanaman.
-        assert!(SHADER_VERTEX.contains("fract(texcoord.y * 9.0)"));
-        assert!(SHADER_METAL.contains("fract(v.texcoord.y * 9.0)"));
+        assert!(SHADER_VERTEX.contains("fract(texcoord.y * 10.5)"));
+        assert!(SHADER_METAL.contains("fract(v.texcoord.y * 10.5)"));
+        // Grid air harus memakai tinggi atlas total (336/32 = 10.5),
+        // bukan jumlah baris blok semata, sejak region font ditambahkan.
+        assert!(SHADER_FRAGMENT.contains("vec2(8.0, 10.5)"));
+        assert!(SHADER_METAL.contains("float2(8.0, 10.5)"));
+        assert_eq!(TINGGI_ATLAS_PX as f32 / TILE_PX as f32, 10.5);
         assert!(SHADER_FRAGMENT.contains("tex.a < 0.5 && !daun_jauh"));
         // Daun tidak ikut sway (hanya tanaman jenis 3) dan UV
         // mediump agar atlas tidak bleeding/jitter di jauh.
@@ -6847,6 +7076,121 @@ mod uji {
             }
         }
         pos
+    }
+
+    #[test]
+    fn font_papan_tanda_lengkap_dan_uv_valid() {
+        use crate::font_teks;
+        assert_eq!(font_teks::KUNCI.len(), font_teks::JUMLAH_GLYPH);
+        assert_eq!(font_teks::FONT_GLYPH.len(), font_teks::JUMLAH_GLYPH);
+        // Huruf A ada isinya; spasi kosong.
+        let a = font_teks::KUNCI.iter().position(|&k| k == b'A').expect("A");
+        assert!(font_teks::FONT_GLYPH[a].iter().any(|&b| b != 0));
+        assert_eq!(font_teks::KUNCI[0], b' ');
+        assert!(font_teks::FONT_GLYPH[0].iter().all(|&b| b == 0));
+        // UV glif berada di region font (v >= tinggi baris blok) dan
+        // selebar 5x7 texel.
+        let v_font = (BARIS_ATLAS * TILE_PX) as f32 / TINGGI_ATLAS_PX as f32;
+        for k in [0, a, font_teks::JUMLAH_GLYPH - 1] {
+            let (u0, v0, u1, v1) = uv_glyph(k);
+            assert!((0.0..=1.0).contains(&u0) && u0 < u1 && u1 <= 1.0, "u {k}");
+            assert!(v0 >= v_font && v1 <= 1.0 && v0 < v1, "v {k}");
+            assert!(((u1 - u0) * (TILE_PER_BARIS * TILE_PX) as f32 - 5.0).abs() < 0.01);
+            assert!(((v1 - v0) * TINGGI_ATLAS_PX as f32 - 7.0).abs() < 0.01);
+        }
+        // UV tile blok terakhir tetap di bawah region font.
+        let (_, tv0, _, tv1) = uv_tile(JUMLAH_TILE_ATLAS - 1);
+        assert!(tv1 <= v_font + 0.01 && tv0 < tv1);
+        // Konsistensi angka grid shader dengan tinggi atlas total.
+        assert_eq!(TINGGI_ATLAS_PX, BARIS_ATLAS * TILE_PX + FONT_TINGGI_PX);
+        assert_eq!(TINGGI_ATLAS_PX as f32 / TILE_PX as f32, 10.5);
+    }
+
+    #[test]
+    fn raster_font_teks_hanya_mengisi_region_font() {
+        let lebar = TILE_PER_BARIS * TILE_PX;
+        let mut bytes = vec![0u8; lebar * TINGGI_ATLAS_PX * 4];
+        raster_font_teks(&mut bytes, lebar);
+        // Piksel pertama art 'A' (kolom 0x7E = bit1..6 nyala): sel A
+        // di offset (1,1), baris art 1 -> piksel (gx+1, gy+1+1).
+        let a = crate::font_teks::KUNCI
+            .iter()
+            .position(|&k| k == b'A')
+            .unwrap();
+        let gx = (a % FONT_KOLOM) * FONT_SEL;
+        let gy = BARIS_ATLAS * TILE_PX + (a / FONT_KOLOM) * FONT_SEL;
+        let idx = ((gy + 1 + 1) * lebar + gx + 1) * 4;
+        assert_eq!(&bytes[idx..idx + 4], &[255, 255, 255, 255]);
+        // Baris 0 art 'A' kolom 0 = '.' (bit0 mati).
+        let idx0 = ((gy + 1) * lebar + gx + 1) * 4;
+        assert_eq!(&bytes[idx0..idx0 + 4], &[0, 0, 0, 0]);
+        // Region blok (0..288) dan sisi kanan region font tidak
+        // tersentuh.
+        assert!(bytes[..BARIS_ATLAS * TILE_PX * lebar * 4]
+            .iter()
+            .all(|&b| b == 0));
+        let ku = (BARIS_ATLAS * TILE_PX * lebar + FONT_KOLOM * FONT_SEL) * 4;
+        assert!(bytes[ku..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn pecah_label_papan_tanda() {
+        assert_eq!(pecah_label("Plaza Pusat"), ["PLAZA", "PUSAT"]);
+        assert_eq!(pecah_label("Bank & Koperasi"), ["BANK &", "KOPERASI"]);
+        assert_eq!(pecah_label("Gudang & Logistik"), ["GUDANG &", "LOGISTIK"]);
+        assert_eq!(pecah_label("Sentra Kuliner"), ["SENTRA", "KULINER"]);
+        assert_eq!(pecah_label("Kampus"), ["KAMPUS", ""]);
+        assert_eq!(pecah_label("  kampus  "), ["KAMPUS", ""]);
+        // Kata > 8 huruf: wrapping per karakter seperti tanda MC.
+        assert_eq!(pecah_label("Pertanian"), ["PERTANIA", "N"]);
+        assert_eq!(pecah_label("Permukiman Barat"), ["PERMUKIM", "AN BARAT"]);
+        // Sisa kepanjangan: baris pertama tetap berhenti di spasi.
+        assert_eq!(
+            pecah_label("Kampung Tepi Mahakam"),
+            ["KAMPUNG", "TEPI MAHA"]
+        );
+        // Bukan ASCII dibuang aman (tanpa panic slicing byte).
+        assert_eq!(pecah_label("Kampus™"), ["KAMPUS", ""]);
+    }
+
+    #[test]
+    fn teks_tanda_tergambar_dua_muka() {
+        let mut w = dunia_kecil();
+        w.taruh(2, 1, 2, Block::Sign);
+        w.sisip_tanda(2, 1, 2, "Pasar Besar");
+        w.bangun_mesh();
+        let chunk = w
+            .chunks
+            .values()
+            .find(|c| !c.opak.is_empty())
+            .expect("chunk sign");
+        let teks: Vec<&Vertex> = chunk
+            .opak
+            .iter()
+            .flat_map(|m| &m.vertices)
+            .filter(|v| v.normal.w == 4.0)
+            .collect();
+        // "PASAR" (5) + "BESAR" (5) = 10 glyph, 2 muka, 4 vertex.
+        assert_eq!(teks.len(), 10 * 2 * 4, "jumlah vertex teks");
+        let v_font = (BARIS_ATLAS * TILE_PX) as f32 / TINGGI_ATLAS_PX as f32;
+        for v in &teks {
+            assert!(v.uv.y >= v_font && v.uv.y <= 1.0, "uv {}", v.uv.y);
+            assert!((0.0..=1.0).contains(&v.uv.x));
+            assert_eq!(v.color, [255, 255, 255, 255]);
+        }
+        // Muka selatan (+z) dan utara (-z) sama-sama ada.
+        assert!(teks.iter().any(|v| v.normal.z > 0.5));
+        assert!(teks.iter().any(|v| v.normal.z < -0.5));
+        // Tidak ada teks di dunia tanpa label.
+        let mut kosong = dunia_kecil();
+        kosong.taruh(2, 1, 2, Block::Sign);
+        kosong.bangun_mesh();
+        let c = kosong.chunks.values().find(|c| !c.opak.is_empty()).unwrap();
+        assert!(!c
+            .opak
+            .iter()
+            .flat_map(|m| &m.vertices)
+            .any(|v| v.normal.w == 4.0));
     }
 
     #[test]

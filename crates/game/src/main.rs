@@ -76,6 +76,7 @@
 //! gagal, asset bawaan orisinal tetap dipakai. Lihat `asset_lokal.rs`.
 
 mod asset_lokal;
+mod font_teks;
 mod karakter;
 mod skin_lokal;
 mod voxel;
