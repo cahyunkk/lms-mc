@@ -442,8 +442,14 @@ fn dekode_png(png: &[u8]) -> Result<macroquad::prelude::Image, String> {
     .map_err(|e| format!("PNG tidak bisa didekode: {e}"))
 }
 
-/// Skalakan region persegi sumber (nearest-neighbour) ke tile 32x32,
-/// terapkan tint + mode alpha. `gambar.bytes` RGBA baris-per-baris.
+/// Skalakan region persegi sumber ke tile 32x32, terapkan tint +
+/// mode alpha. `gambar.bytes` RGBA baris-per-baris.
+///
+/// Sumber lebih besar dari 32 (tekstur HD) di-rata-ratakan per kotak
+/// dengan pooling sadar-alfa (alpha = maksimum kotak, warna =
+/// rata-rata berbobot alpha) — bukan point-sample: garis tangkai
+/// 1px hasil anti-alias pack HD tidak boleh hilang/putus. Sumber
+/// <= 32 (native/upscale) tetap nearest-neighbour seperti sebelumnya.
 #[allow(clippy::too_many_arguments)]
 fn region_ke_tile(
     bytes: &[u8],
@@ -457,12 +463,52 @@ fn region_ke_tile(
 ) -> Vec<u8> {
     let mut tile = vec![0u8; TILE_PX * TILE_PX * 4];
     for y in 0..TILE_PX {
-        let sy = sy0 + (y * tinggi_region / TILE_PX).min(tinggi_region - 1);
+        let ry0 = sy0 + y * tinggi_region / TILE_PX;
+        let ry1 = if tinggi_region > TILE_PX {
+            sy0 + ((y + 1) * tinggi_region / TILE_PX)
+                .min(tinggi_region)
+                .max(y * tinggi_region / TILE_PX + 1)
+        } else {
+            ry0 + 1
+        };
         for x in 0..TILE_PX {
-            let sx = sx0 + (x * lebar_region / TILE_PX).min(lebar_region - 1);
-            let si = (sy * lebar_sumber + sx) * 4;
+            let rx0 = sx0 + x * lebar_region / TILE_PX;
+            let rx1 = if lebar_region > TILE_PX {
+                sx0 + ((x + 1) * lebar_region / TILE_PX)
+                    .min(lebar_region)
+                    .max(x * lebar_region / TILE_PX + 1)
+            } else {
+                rx0 + 1
+            };
+            // Pooling sadar-alfa: alpha = maksimum kotak, warna =
+            // rata-rata berbobot alpha (piksel transparan tidak
+            // menggelapkan). Kotak opak penuh = rata-rata biasa.
+            let mut jumlah_rgb = [0u32; 3];
+            let mut berat = 0u32;
+            let mut alpha_maks = 0u8;
+            for sy in ry0..ry1 {
+                for sx in rx0..rx1 {
+                    let si = (sy * lebar_sumber + sx) * 4;
+                    let a = bytes[si + 3];
+                    alpha_maks = alpha_maks.max(a);
+                    let a32 = a as u32;
+                    for c in 0..3 {
+                        jumlah_rgb[c] += bytes[si + c] as u32 * a32;
+                    }
+                    berat += a32;
+                }
+            }
             let di = (y * TILE_PX + x) * 4;
-            let mut rgba = [bytes[si], bytes[si + 1], bytes[si + 2], bytes[si + 3]];
+            let mut rgba = if berat == 0 {
+                [0u8, 0, 0, 0]
+            } else {
+                [
+                    (jumlah_rgb[0] / berat) as u8,
+                    (jumlah_rgb[1] / berat) as u8,
+                    (jumlah_rgb[2] / berat) as u8,
+                    alpha_maks,
+                ]
+            };
             if let Some(t) = tint {
                 for (kanal, faktor) in rgba[..3].iter_mut().zip(t) {
                     *kanal = (*kanal as f32 * faktor).round().clamp(0.0, 255.0) as u8;
