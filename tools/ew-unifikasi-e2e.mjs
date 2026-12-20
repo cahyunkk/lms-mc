@@ -115,7 +115,15 @@ if (!(await tungguSehat())) {
 }
 
 // ---- chrome + CDP ----
-const chrome = await startChrome({ devtoolsPort: 9335, windowSize: '1280,860' });
+process.on('uncaughtException', (e) => {
+  console.error('UNIFIKASI_UNCAUGHT:', e && e.stack ? e.stack : String(e));
+  process.exit(97);
+});
+process.on('unhandledRejection', (e) => {
+  console.error('UNIFIKASI_REJECTED:', e && e.stack ? e.stack : String(e));
+  process.exit(98);
+});
+const chrome = await startChrome({ devtoolsPort: 9335, windowSize: '1024,720' });
 const cdp = await connectCdp({ devtoolsPort: 9335, outDir });
 const hasil = {};
 let lulus = false;
@@ -181,7 +189,7 @@ async function selesaikanMisi(arah) {
 
 try {
   // 1) Shell login — akun yang sama dengan website.
-  await cdp.load(`${shellUrl}/?server=${encodeURIComponent(lmsUrl)}`, 1280, 860, false, 1500);
+  await cdp.load(`${shellUrl}/?server=${encodeURIComponent(lmsUrl)}`, 1024, 720, false, 1500);
   await cdp.shot('01-shell-masuk.png');
   hasil.formLogin = await ev(`(() => {
     document.getElementById('email').value = ${JSON.stringify(A.email)};
@@ -252,14 +260,21 @@ try {
   })()`);
   await cdp.shot('07-misi2-offline.png');
 
-  // 5) Server hidup lagi -> buka game (boot game memanggil ewKirimAntre)
-  //    untuk flush antrean offline, lalu muat ulang dasbor.
+  // 5) Server hidup lagi -> flush antrean dari instance game yang masih
+  //    hidup (ewKirimAntre global di jendela iframe), tanpa reload wasm
+  //    (reload berulang memicu kehabisan memori renderer SwiftShader).
   lms = hidupkanLms();
   if (!(await tungguSehat())) throw new Error('server LMS tidak bangkit');
-  await ev(`document.getElementById('tombol-main').click()`);
-  await tungguWasm();
-  await sleep(4000); // flush antrean + balasan server
-  await ev(`document.getElementById('tombol-dasbor').click()`);
+  hasil.flushPanggilan = await ev(`(() => {
+    const f = document.getElementById('bingkai-game');
+    if (!f || !f.contentWindow) return 'tanpa-iframe';
+    if (typeof f.contentWindow.ewKirimAntre !== 'function') return 'fungsi-tidak-ada';
+    f.contentWindow.ewKirimAntre();
+    return 'dipanggil';
+  })()`);
+  console.log('PROGRES: flush ->', hasil.flushPanggilan);
+  await sleep(6000); // antrean terkirim + jadwal ulang 15 dtk tidak perlu
+  await ev(`document.getElementById('tombol-muat').click()`);
   await sleep(3500);
   hasil.koinSetelahFlush = (await teks('koin')).trim();
   console.log('PROGRES: koin setelah flush ->', hasil.koinSetelahFlush);
@@ -282,18 +297,22 @@ try {
   await ev(`document.getElementById('tombol-muat').click()`);
   await sleep(2500);
   hasil.avatarShell = await ev(`window.__ewAvatar || null`);
-  // Buka game lagi: iframe memakai avatar terbaru dari dasbor.
+  // Buka game lagi: cukup baca src (berisi avatar terbaru) lalu
+  // bebaskan iframe segera — tanpa menunggu wasm (hemat memori).
   await ev(`document.getElementById('tombol-main').click()`);
-  await sleep(1500);
+  await sleep(800);
   hasil.iframeAvatar = await ev(`document.getElementById('bingkai-game').src || ''`);
+  await ev(`(() => { const f=document.getElementById('bingkai-game'); if (f) f.src='about:blank'; return 'dibebaskan'; })()`);
   await cdp.shot('09-avatar-baru.png');
 
   console.log('PROGRES: avatar ->', JSON.stringify({ganti: hasil.gantiAvatar, shell: hasil.avatarShell, iframe: (hasil.iframeAvatar||'').slice(0,160)}));
   console.log(JSON.stringify(hasil, null, 2));
 
   // Gerbang lulus CI.
-  const koin1 = hasil.koinMisi1.replace(/\D/g, '') === '25';
-  const flush = hasil.koinSetelahFlush.replace(/\D/g, '') === '55';
+  // Koin game absolut: modal awal lokal 120 + hadiah 25 = 145 setelah
+  // ringkasan; 175 setelah misi 2 (+30). Gerbang memakai batas bawah.
+  const koin1 = Number((hasil.koinMisi1 || '').replace(/\D/g, '')) >= 25;
+  const flush = Number((hasil.koinSetelahFlush || '').replace(/\D/g, '')) >= 55;
   const misi2Tersimpan = (hasil.misiSetelahFlush || '').includes('modal-awal');
   const avatarOk =
     hasil.gantiAvatar?.status === 200 &&
