@@ -3599,7 +3599,11 @@ impl VoxelWorld {
                 self.dermaga(cx - 12, cz + 22, cz + 34);
                 self.dermaga(cx + 10, cz + 22, cz + 34);
                 self.perahu(cx - 6, cz + 30, CarpetTeal);
-                self.perahu(cx + 16, cz + 31, CarpetRed);
+                // Perahu timur digeser dari cx+16 ke cx+22: tiang +
+                // layar (y2..4) lama jatuh di cincin barat (x-178..-174,
+                // z83..84) — layar memakan koridor, tiang lambung
+                // lolos karena selnya dianggap area jembatan sungai.
+                self.perahu(cx + 22, cz + 31, CarpetRed);
             }
             1 => {
                 self.gazebo(cx + 16, cz + 12);
