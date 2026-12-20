@@ -60,18 +60,39 @@ function Simpan-Jendela([IntPtr]$h, [string]$keluar) {
   "SHOT=$(Split-Path $keluar -Leaf) BYTES=$((Get-Item $keluar).Length) SIZE=${w}x${hh}"
 }
 
+# miniquad membaca SCAN CODE dari HIWORD(lParam) (peta GLFW), bukan VK
+# di wParam — tanpa scan code, translate_keycode(0) -> KeyCode::Unknown.
+$global:ScanVks = @{
+  0x41=0x1E; 0x42=0x30; 0x43=0x2E; 0x44=0x20; 0x45=0x12; 0x46=0x21; 0x47=0x22; 0x48=0x23
+  0x49=0x17; 0x4A=0x24; 0x4B=0x25; 0x4C=0x26; 0x4D=0x32; 0x4E=0x31; 0x4F=0x18; 0x50=0x19
+  0x51=0x10; 0x52=0x13; 0x53=0x1F; 0x54=0x14; 0x55=0x16; 0x56=0x2F; 0x57=0x11; 0x58=0x2D
+  0x59=0x15; 0x5A=0x2C
+  0x30=0x0B; 0x31=0x02; 0x32=0x03; 0x33=0x04; 0x34=0x05; 0x35=0x06; 0x36=0x07; 0x37=0x08
+  0x38=0x09; 0x39=0x0A
+  0x09=0x0F; 0x0D=0x1C; 0x10=0x2A; 0x1B=0x01; 0x20=0x39
+  0xBD=0x0C; 0xBE=0x34; 0xBF=0x35; 0xBA=0x27; 0xBB=0x0D; 0xC0=0x29
+  0xDB=0x1A; 0xDC=0x2B; 0xDD=0x1B; 0xDE=0x28; 0xBC=0x33
+}
+function Lparam-Key([int]$vk) {
+  $scan = 0
+  if ($global:ScanVks.ContainsKey($vk)) { $scan = $global:ScanVks[$vk] }
+  [IntPtr](($scan -shl 16) -bor 1)
+}
+
 function Tekan-Tombol([IntPtr]$h, [int]$vk) {
-  # WM_KEYDOWN=0x0100, WM_KEYUP=0x0101; lParam = 1 (repeat count).
-  [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]1) | Out-Null
+  # WM_KEYDOWN=0x0100, WM_KEYUP=0x0101; lParam = scan code | repeat 1.
+  $lp = Lparam-Key $vk
+  [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, $lp) | Out-Null
   Start-Sleep -Milliseconds 45
-  [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, [IntPtr]1) | Out-Null
+  [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, $lp) | Out-Null
   Start-Sleep -Milliseconds 45
 }
 
 function Tahan-Tombol([IntPtr]$h, [int]$vk, [int]$ms) {
-  [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]1) | Out-Null
+  $lp = Lparam-Key $vk
+  [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, $lp) | Out-Null
   Start-Sleep -Milliseconds $ms
-  [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, [IntPtr]1) | Out-Null
+  [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, $lp) | Out-Null
   Start-Sleep -Milliseconds 120
 }
 
@@ -96,12 +117,13 @@ function Ketik-KeJendela([IntPtr]$h, [string]$teks) {
   $pasangan = Vks-DariTeks $teks
   foreach ($p in $pasangan) {
     $vk = $p[0]; $shift = $p[1]
-    if ($shift) { [Win3]::PostMessage($h, 0x0100, [IntPtr]0x10, [IntPtr]1) | Out-Null; Start-Sleep -Milliseconds 30 }
-    [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]1) | Out-Null
+    $lp = Lparam-Key $vk
+    if ($shift) { $lps = Lparam-Key 0x10; [Win3]::PostMessage($h, 0x0100, [IntPtr]0x10, $lps) | Out-Null; Start-Sleep -Milliseconds 30 }
+    [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, $lp) | Out-Null
     Start-Sleep -Milliseconds 45
-    [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, [IntPtr]1) | Out-Null
+    [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, $lp) | Out-Null
     Start-Sleep -Milliseconds 35
-    if ($shift) { [Win3]::PostMessage($h, 0x0101, [IntPtr]0x10, [IntPtr]1) | Out-Null; Start-Sleep -Milliseconds 30 }
+    if ($shift) { [Win3]::PostMessage($h, 0x0101, [IntPtr]0x10, $lps) | Out-Null; Start-Sleep -Milliseconds 30 }
   }
 }
 
