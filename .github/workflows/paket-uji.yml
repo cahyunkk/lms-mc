@@ -268,15 +268,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p rilis
+          echo "::notice::R1 mkdir"
           cp sumber/EntrepreneurWorld-apk/EntrepreneurWorld.apk rilis/EntrepreneurWorld-v0.14.0.apk
+          echo "::notice::R2 apk"
           cp sumber/installer-windows/Installer-Windows.zip rilis/EntrepreneurWorld-Setup-Windows.zip
           cp sumber/paket-windows/LMS-Website-Windows.zip rilis/
           cp sumber/paket-windows/EntrepreneurWorld-App-Mandiri.zip rilis/
+          echo "::notice::R3 zip paket"
           (cd shots && zip -qr ../rilis/Screenshot-Uji.zip .)
+          echo "::notice::R4 screenshots"
           # Laporan test dari job check-run run sumber (tanpa log).
           gh run view "$RUN_ID" --json jobs,url,headSha \
             --jq '.jobs[] | "| \(.name) | \(.conclusion // .status) | \(.html_url) |"' \
             > /tmp/tabel-job.md
+          echo "::notice::R5 tabel job"
           {
             echo "# Laporan Test — Paket Uji v0.14.0"
             echo
@@ -312,7 +317,9 @@ jobs:
             echo "- **Belum teruji di PC maupun Samsung Fajar** — paket ini harus Anda coba sendiri."
             echo "- Tidak ada deploy ke server live; paket hanya dijalankan lokal."
           } > rilis/laporan-test.md
+          echo "::notice::R6 laporan"
           (cd rilis && sha256sum * > SHA256SUMS.txt)
+          echo "::notice::R7 checksum"
           {
             echo "## Isi paket"
             echo
@@ -332,7 +339,9 @@ jobs:
             echo
             echo "> **Jujur:** paket ini terbukti lolos build & uji di CI, tetapi **belum teruji di PC/Samsung Fajar**. Hasil uji di perangkat Anda tetap penentu. Tidak ada deploy ke server live."
           } > /tmp/notes.md
+          echo "::notice::R8 notes"
           TAG="paket-uji-v0.14.0-$(date -u +%Y%m%d)-${RUN_ID}"
+          echo "::notice::R9 sebelum release create tag=$TAG target=$HEAD_SHA"
           gh release create "$TAG" rilis/* \
             --title "Paket Uji v0.14.0 (build ${RUN_ID})" \
             --notes-file /tmp/notes.md \
