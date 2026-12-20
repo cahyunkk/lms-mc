@@ -6815,12 +6815,16 @@ mod uji {
     /// Simulasi jalan lurus memakai gerak collision yang sama dengan
     /// pemain/NPC; kembalikan posisi akhir.
     fn jalan(w: &VoxelWorld, mut pos: Vec3, delta_total: Vec3, langkah: usize) -> Vec3 {
+        // Radius 0,30 = lebar AABB pemain gameplay (0,6 blok, sama
+        // seperti Minecraft); jangan dilebihkan supaya tes jalan
+        // melalui pintu 1 blok (sisa ambang 13/16) identik dengan
+        // yang dialami pemain sungguhan.
         for _ in 0..langkah {
-            pos = w.gerak_dengan_collision(pos, delta_total / langkah as f32, 0.34, 1.8, true);
+            pos = w.gerak_dengan_collision(pos, delta_total / langkah as f32, 0.30, 1.8, true);
             // Gravitasi sederhana: turun ke permukaan bila melayang
             // tepat di atas tanah (step-assist naik 1 blok).
             let permukaan = w.permukaan_bawah(pos.x, pos.z, pos.y + 0.01);
-            if pos.y - permukaan <= 1.05 && !w.menabrak(vec3(pos.x, permukaan, pos.z), 0.34, 1.8) {
+            if pos.y - permukaan <= 1.05 && !w.menabrak(vec3(pos.x, permukaan, pos.z), 0.30, 1.8) {
                 pos.y = permukaan;
             }
         }
