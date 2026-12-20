@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["crates/lms-server", "crates/game"]
+default-members = ["crates/lms-server"]
+
+[profile.release]
+opt-level = 2

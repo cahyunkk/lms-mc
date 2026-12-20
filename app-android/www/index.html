@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mulai Usaha dari Nol di Samarinda</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0f0a1a;color:#fff}
+.wrap{max-width:880px;margin:0 auto;padding:22px}
+.badge{display:inline-block;background:#3f6b1c;border:3px solid #7bc043;padding:6px 10px;font-weight:800}
+h1{font-size:clamp(28px,6vw,52px);line-height:1.05;margin:16px 0 8px}
+p{color:#e8e2f5;line-height:1.6}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:20px 0}
+.kartu{background:#f5f0e1;color:#1e1e1e;border:4px solid #5d9b2f;padding:16px;box-shadow:6px 6px 0 #000}
+.kartu p{color:#333}.btn{display:block;text-align:center;background:#3f6b1c;color:#fff;border:4px solid #7bc043;
+padding:16px;font-size:19px;font-weight:900;text-decoration:none;box-shadow:5px 5px 0 #000;margin:12px 0}
+.btn.lembut{background:#2d2d2d;border-color:#c6c6c6}
+label{display:block;font-weight:700;margin:12px 0 6px}input{width:100%;padding:13px;font-size:17px;border:3px solid #5d9b2f}
+.kecil{font-size:14px;color:#cfc6e8}
+</style>
+</head>
+<body>
+<main class="wrap">
+<span class="badge">APP MANDIRI - TANPA AKUN MINECRAFT</span>
+<h1>Mulai Usaha dari Nol di Samarinda</h1>
+<p>Belajar materinya, praktik bisnisnya di <strong>Entrepreneur World</strong>.
+Mode demo lokal di HP ini: progres game tersimpan di perangkat.
+Sinkron akun LMS penuh mengikuti server LMS saat sudah deploy.</p>
+
+<section class="grid">
+<article class="kartu"><h2>1. Ide Usaha</h2><p>Temui Bu Sari di Galeri Bisnis timur, amati etalase kuliner, jasa, dan kerajinan Samarinda.</p></article>
+<article class="kartu"><h2>2. Modal Awal</h2><p>Ke Kios Modal barat, hitung modal awal dan kenali harga bursa komoditas.</p></article>
+<article class="kartu"><h2>3. Tantangan Usaha</h2><p>Masuk Arena Tantangan utara dan selesaikan tantangan keputusan usaha.</p></article>
+</section>
+
+<label for="nama">Nama pemain demo</label>
+<input id="nama" autocomplete="name" placeholder="Contoh: Fajar">
+<a class="btn" id="main" href="game/index.html?pengguna=demo-android">MAIN ENTREPRENEUR WORLD</a>
+<a class="btn lembut" href="game/index.html?misi=ide-usaha&amp;pengguna=demo-android">MULAI MISI 1: IDE USAHA</a>
+<p class="kecil">Kontrol HP: joystick kiri untuk jalan, geser sisi kanan layar untuk kamera,
+tombol LOMPAT dan INTERAKSI di layar, MENU untuk jarak render/kualitas/suara/reset.
+Putar HP mendatar agar tombol tidak sempit. Misi wajib urut 1-2-3.</p>
+</main>
+<script>
+var nama=document.getElementById('nama');
+try{nama.value=localStorage.getItem('ew-nama-demo')||'';}catch(e){}
+nama.addEventListener('change',function(){try{localStorage.setItem('ew-nama-demo',nama.value);}catch(e){}});
+</script>
+</body>
+</html>
