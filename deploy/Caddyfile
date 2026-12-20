@@ -1,0 +1,12 @@
+# Caddy untuk subdomain LMS SAJA (lms.wangstore.my.id).
+# Root domain dan www TIDAK diatur di berkas ini.
+# Caddy mengurus sertifikat HTTPS otomatis (Let's Encrypt).
+# Aplikasi: LMS_TRUST_PROXY=1 agar IP klien untuk pembatas laju benar.
+
+lms.wangstore.my.id {
+	encode gzip
+	request_body {
+		max_size 130MB
+	}
+	reverse_proxy 127.0.0.1:3100
+}

@@ -1,0 +1,192 @@
+:root{
+  --obsidian:#0f0a1a;--pasir:#f5f0e1;--rumput:#5d9b2f;--rumput-terang:#7bc043;
+  --rumput-gelap:#3f6b1c;--ink:#1e1e1e;--body:#2b2b2b;--mute:#555;--inventory:#c6c6c6;
+  --stone:#8b8b8b;--emas:#f5c518;--berlian:#1fb5a5;--tanah:#8b5a2b;--putih:#fff;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+body{margin:0;font-family:"Pixelify Sans",system-ui,sans-serif;background:var(--pasir);color:var(--body);font-size:18px;line-height:1.55}
+h1,h2,h3,.display{font-family:"Press Start 2P",monospace;line-height:1.45;text-wrap:balance;margin:0 0 16px}
+h1{font-size:clamp(24px,4.5vw,44px)}h2{font-size:clamp(18px,3vw,26px)}h3{font-size:15px}
+p{text-wrap:pretty;max-width:68ch}
+a{color:#245c12}a:focus-visible,button:focus-visible,input:focus-visible{outline:4px solid var(--emas);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+header.top{background:var(--obsidian);color:var(--putih);border-bottom:8px solid var(--rumput)}
+.top-in{display:flex;align-items:center;gap:20px;min-height:72px;flex-wrap:wrap;padding:8px 0}
+.logo{font-family:"Press Start 2P",monospace;color:var(--putih);text-decoration:none;font-size:14px;line-height:1.5}
+.logo span{color:var(--rumput-terang)}
+nav.main{display:flex;gap:6px;margin-left:auto;align-items:center;flex-wrap:wrap}
+nav.main a,nav.main button{color:var(--putih);text-decoration:none;padding:12px 14px;min-height:48px;display:inline-flex;align-items:center;background:none;border:0;font:inherit;cursor:pointer}
+nav.main a:hover,nav.main button:hover{background:#2d2d2d}
+.hero{background:var(--obsidian);color:var(--putih);padding:72px 0 64px;border-bottom:16px solid var(--tanah)}
+.hero h1{text-shadow:4px 4px 0 #373737;max-width:16ch}
+.hero p{color:rgba(255,255,255,.82);font-size:20px}
+.badge{display:inline-block;background:var(--emas);color:var(--ink);border:2px solid var(--ink);padding:4px 12px;font-weight:700;margin-bottom:20px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:14px 28px;
+  font-family:"Press Start 2P",monospace;font-size:12px;text-decoration:none;cursor:pointer;border-radius:0;
+  background:var(--rumput);color:var(--putih);border:2px solid var(--ink);
+  box-shadow:inset 4px 4px 0 var(--rumput-terang),inset -4px -4px 0 var(--rumput-gelap)}
+.btn:hover{background:#4c8527}.btn:active{transform:translateY(2px);box-shadow:inset -4px -4px 0 var(--rumput-terang),inset 4px 4px 0 var(--rumput-gelap)}
+.btn.gelap{background:#2d2d2d;box-shadow:inset 4px 4px 0 var(--stone),inset -4px -4px 0 #1a1a1a}
+.btn.lembut{background:var(--inventory);color:var(--ink);box-shadow:inset 4px 4px 0 var(--putih),inset -4px -4px 0 var(--stone)}
+section{padding:56px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px}
+.kartu{background:var(--inventory);border:2px solid var(--ink);padding:28px;
+  box-shadow:inset 4px 4px 0 var(--putih),inset -4px -4px 0 var(--stone)}
+.kartu.putih{background:var(--putih)}
+.kartu.gelap{background:#2d2d2d;color:var(--putih);box-shadow:inset 4px 4px 0 #555,inset -4px -4px 0 #1a1a1a}
+.kartu .meta{color:var(--mute);font-size:15px}.kartu.gelap .meta{color:rgba(255,255,255,.72)}
+.progres{height:20px;background:#1a1a1a;border:2px solid var(--ink);margin:12px 0}
+.progres>i{display:block;height:100%;background:var(--rumput);box-shadow:inset 0 4px 0 var(--rumput-terang)}
+form.kotak{background:var(--putih);border:2px solid var(--ink);padding:32px;max-width:480px;
+  box-shadow:inset 4px 4px 0 var(--pasir),inset -4px -4px 0 var(--inventory),8px 8px 0 var(--obsidian)}
+label{display:block;font-weight:700;margin:18px 0 6px}
+input[type=email],input[type=password],input[type=text]{width:100%;min-height:52px;padding:12px 14px;font:inherit;
+  border:2px solid var(--ink);border-radius:0;background:var(--pasir)}
+fieldset{border:2px solid var(--ink);margin:20px 0;padding:20px;background:var(--putih)}
+legend{font-weight:700;padding:0 8px}
+.pilihan{display:flex;gap:12px;align-items:flex-start;padding:12px;border:2px solid var(--inventory);margin:10px 0;cursor:pointer;min-height:52px}
+.pilihan:hover{border-color:var(--rumput)}
+.pilihan input{width:22px;height:22px;margin-top:2px;accent-color:var(--rumput)}
+.galat{background:#fbe3e3;border:2px solid #d62828;padding:14px 18px;margin:16px 0;font-weight:700}
+.sukses{background:#e2f2d5;border:2px solid var(--rumput-gelap);padding:14px 18px;margin:16px 0;font-weight:700}
+.praktik-band{background:var(--obsidian);color:var(--putih);padding:48px 0 64px}
+.bingkai-game{border:4px solid var(--ink);box-shadow:inset 4px 4px 0 var(--stone),8px 8px 0 #000;background:#000}
+.bingkai-game iframe{display:block;width:100%;height:min(72dvh,720px);border:0}
+footer{background:var(--obsidian);color:rgba(255,255,255,.72);padding:48px 0;border-top:8px solid var(--rumput)}
+.angka{font-variant-numeric:tabular-nums}
+@media (max-width:640px){body{font-size:17px}.hero{padding:48px 0}section{padding:40px 0}nav.main{margin-left:0}.bingkai-game iframe{height:62dvh}}
+
+/* --- Milestone 2: form kelola, forum, video, sertifikat, timer --- */
+*{overflow-wrap:break-word}
+img,iframe,video{max-width:100%}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+textarea,select,input[type=number],input[type=url]{
+  width:100%;min-height:52px;padding:12px 14px;font:inherit;
+  border:2px solid var(--ink);border-radius:0;background:var(--pasir)}
+textarea{line-height:1.5;resize:vertical}
+a:focus-visible,button:focus-visible,input:focus-visible,
+textarea:focus-visible,select:focus-visible,summary:focus-visible{
+  outline:4px solid var(--emas);outline-offset:2px}
+form.kotak.lebar{max-width:760px}
+.aksi{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.aksi form{margin:0}
+label.check{display:flex;gap:12px;align-items:center;min-height:48px;cursor:pointer;font-weight:400}
+label.check input{width:24px;height:24px;flex:none;accent-color:var(--rumput)}
+.video{aspect-ratio:16/9;background:#000;border:2px solid var(--ink);margin:16px 0}
+.video iframe{display:block;width:100%;height:100%;border:0}
+.forum-post{margin:0 0 16px}
+.forum-post p{white-space:pre-wrap}
+.timer{display:inline-block;background:var(--obsidian);color:var(--putih);
+  border:2px solid var(--ink);padding:10px 18px;font-size:20px}
+.sertifikat{background:var(--putih);border:4px solid var(--ink);text-align:center;
+  padding:48px 24px;margin:24px 0;
+  box-shadow:inset 0 0 0 8px var(--pasir),inset 0 0 0 12px var(--emas),8px 8px 0 var(--obsidian)}
+.sertifikat p{margin-left:auto;margin-right:auto}
+.praktik-band .kartu{color:var(--ink)}
+.praktik-band .kartu .meta{color:var(--mute)}
+ul{padding-left:22px}
+li{margin:6px 0}
+@media (max-width:640px){
+  .btn{width:auto;max-width:100%}
+  form.kotak{padding:22px}
+  .sertifikat{padding:32px 16px}
+  .timer{font-size:18px}
+}
+
+/* --- Perbaikan kontras WCAG AA: konteks gelap vs terang eksplisit --- */
+/* Teks di permukaan gelap selalu terang (pasir/putih kehijauan). */
+header.top,.hero,.praktik-band,footer,.kartu.gelap,.timer{color:var(--pasir)}
+.hero h1,.hero h2,.hero h3,
+.praktik-band h1,.praktik-band h2,.praktik-band h3,
+footer h1,footer h2,footer h3,
+.kartu.gelap h1,.kartu.gelap h2,.kartu.gelap h3{color:var(--pasir)}
+.hero p,.praktik-band p,footer p,.kartu.gelap p{color:rgba(245,240,225,.88)}
+.hero .meta,.praktik-band .meta,footer .meta,.kartu.gelap .meta{color:rgba(245,240,225,.78)}
+.hero a:not(.btn),.praktik-band a:not(.btn),footer a:not(.btn),.kartu.gelap a:not(.btn){color:#a8d97c}
+/* Panel terang di dalam band gelap tetap berteks gelap. */
+.praktik-band .kartu,.praktik-band .kartu h1,.praktik-band .kartu h2,
+.praktik-band .kartu h3,.praktik-band .kartu p{color:var(--ink)}
+.praktik-band .kartu .meta{color:#4a4a4a}
+.praktik-band .kartu a:not(.btn){color:#245c12}
+/* Meta di kartu inventory: #555 hanya 4,36:1, gelapkan ke AA. */
+.kartu .meta{color:#4a4a4a}
+.kartu.gelap .meta{color:rgba(245,240,225,.78)}
+/* Tombol utama: putih di hijau rumput hanya 3,39:1; pakai hijau gelap (6,3:1). */
+.btn{background:var(--rumput-gelap)}
+.btn:hover{background:#35601a}
+.btn.gelap{background:#2d2d2d}.btn.gelap:hover{background:#242424}
+.btn.lembut{background:var(--inventory);color:var(--ink)}
+.btn.lembut:hover{background:#b8b8b8}
+
+/* --- Milestone 3: unggahan, tabel peringkat, kalender, chat --- */
+/* Semua teks di permukaan terang memakai ink/body; meta digelapkan ke
+   #4a4a4a (AA di inventory & pasir). Kepala tabel/kartu gelap memakai
+   pasir di obsidian (kontras tinggi). */
+input[type=file],input[type=date],input[type=time]{
+  width:100%;min-height:52px;padding:12px 14px;font:inherit;
+  border:2px solid var(--ink);border-radius:0;background:var(--pasir);color:var(--ink)}
+input[type=file]:focus-visible,input[type=date]:focus-visible,
+input[type=time]:focus-visible{outline:4px solid var(--emas);outline-offset:2px}
+.video video{display:block;width:100%;height:100%;background:#000}
+details{margin:14px 0;border:2px solid var(--inventory);padding:12px;background:var(--pasir)}
+details summary{cursor:pointer;min-height:48px;display:flex;align-items:center;color:var(--ink)}
+.tabel-bungkus{overflow-x:auto;margin:16px 0;border:2px solid var(--ink);background:var(--putih)}
+table.tabel{border-collapse:collapse;width:100%;min-width:640px;color:var(--ink)}
+table.tabel th{background:var(--obsidian);color:var(--pasir);text-align:left;padding:12px}
+table.tabel td{padding:12px;border-top:2px solid var(--inventory)}
+table.tabel tbody tr:nth-child(even){background:var(--pasir)}
+.kalender{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:16px 0}
+.kalender-kepala{background:var(--obsidian);color:var(--pasir);font-weight:700;
+  padding:10px 6px;text-align:center}
+.kalender-sel{background:var(--putih);color:var(--ink);border:2px solid var(--ink);
+  min-height:96px;padding:8px;overflow-wrap:anywhere}
+.kalender-sel.kosong{background:var(--inventory);border-color:var(--stone)}
+.kalender-sel.hari-ini{box-shadow:inset 0 0 0 4px var(--emas)}
+.kalender-jadwal{background:#e2f2d5;border:2px solid var(--rumput-gelap);color:var(--ink);
+  padding:4px 6px;margin:6px 0;font-size:15px}
+.chat{margin:0 0 16px}
+.chat-isi{white-space:pre-wrap}
+@media (max-width:640px){
+  .kalender{gap:3px}
+  .kalender-sel{min-height:72px;padding:4px;font-size:14px}
+  .kalender-kepala{padding:6px 2px;font-size:13px}
+  .kalender-jadwal{font-size:12px;padding:2px 3px}
+}
+
+/* --- Milestone 4: pratinjau avatar profil (CSS murni, blok kotak) --- */
+/* Permukaan terang (putih/pasir) dengan teks ink agar kontras AA;
+   warna pakaian berasal dari daftar putih server. */
+.avatar-kotak{background:var(--putih);border:2px solid var(--ink);padding:28px;
+  max-width:760px;margin:16px 0;color:var(--ink);
+  box-shadow:inset 4px 4px 0 var(--pasir),inset -4px -4px 0 var(--inventory)}
+.avatar-pratinjau{display:flex;align-items:center;gap:24px;flex-wrap:wrap;
+  background:var(--pasir);border:2px solid var(--ink);padding:20px;margin-bottom:8px}
+.avatar-pratinjau .meta{color:#4a4a4a;margin:0}
+.avatar-figur{position:relative;width:112px;height:144px;flex:none}
+.avatar-figur span{position:absolute;display:block;box-sizing:border-box}
+.avatar-kepala{left:28px;top:24px;width:56px;height:52px;background:#c68642;
+  border:3px solid var(--ink);z-index:2}
+.avatar-mata{top:20px;width:8px;height:12px;background:var(--ink)}
+.avatar-mata.kiri{left:12px}.avatar-mata.kanan{right:12px}
+.avatar-kacamata{left:6px;top:16px;width:44px;height:18px;
+  border:4px solid var(--ink);background:rgba(255,255,255,.25)}
+.avatar-topi{z-index:3}
+.avatar-topi.topi-tidak-ada{display:none}
+.avatar-topi.topi-topi-anyaman{left:2px;top:8px;width:108px;height:22px;background:#d9b45b;
+  border:3px solid var(--ink);clip-path:polygon(38% 0,62% 0,100% 100%,0 100%)}
+.avatar-topi.topi-kupluk{left:24px;top:4px;width:64px;height:28px;background:var(--emas);
+  border:3px solid var(--ink);border-radius:32px 32px 0 0}
+.avatar-topi.topi-cap{left:26px;top:6px;width:60px;height:24px;background:var(--rumput-gelap);
+  border:3px solid var(--ink)}
+.avatar-topi.topi-cap::before{content:"";position:absolute;left:34px;top:18px;
+  width:44px;height:10px;background:var(--rumput-gelap);border:3px solid var(--ink)}
+.avatar-syal{left:24px;top:72px;width:64px;height:16px;background:#b03a2e;
+  border:3px solid var(--ink);z-index:4}
+.avatar-badan{left:20px;top:76px;width:72px;height:44px;border:3px solid var(--ink);z-index:1}
+.avatar-ransel{right:0;top:80px;width:24px;height:48px;background:#2456a6;
+  border:3px solid var(--ink);z-index:0}
+.avatar-kaki{top:120px;width:28px;height:24px;background:#2d2d2d;border:3px solid var(--ink)}
+.avatar-kaki.kiri{left:24px}.avatar-kaki.kanan{right:24px}
+@media (max-width:640px){.avatar-kotak{padding:20px}.avatar-pratinjau{gap:16px}}

@@ -1,0 +1,30 @@
+[Unit]
+Description=LMS Mulai Usaha Samarinda x Entrepreneur World (Rust)
+After=network.target
+
+[Service]
+Type=simple
+User=lms
+Group=lms
+WorkingDirectory=/opt/lms
+EnvironmentFile=/etc/lms/lms.env
+ExecStart=/opt/lms/lms-server
+Restart=on-failure
+RestartSec=5
+# SIGTERM -> graceful shutdown di aplikasi.
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Pengerasan systemd.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lms
+CapabilityBoundingSet=
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target
