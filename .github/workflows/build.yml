@@ -36,28 +36,26 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: cargo fmt --check
-        run: cargo fmt --check
-      - name: cargo test --workspace
+      - name: cargo fmt + test + clippy (anotasi error)
         # Log run terblokir dari sandbox pemantau: terjemahkan kegagalan
-        # jadi anotasi ::error:: supaya nama test + pesan assert terbaca
-        # lewat API check-run annotations.
+        # (test, kompilasi E0xxx, clippy) jadi anotasi ::error:: supaya
+        # terbaca lewat API check-run annotations.
         run: |
           set +e
+          cargo fmt --check 2>&1 | tee /tmp/fmt.log
+          f=${PIPESTATUS[0]}
           # test-threads=1: keluaran paralel saling menimpa (baris
           # left:/right: assert bisa hilang dari grep anotasi).
           cargo test --workspace -- --test-threads=1 2>&1 | tee /tmp/uji.log
           st=${PIPESTATUS[0]}
-          set -e
-          if [ "$st" -ne 0 ]; then
-            # Sertakan error kompilasi (E0xxx) + lokasi --> agar terbaca
-            # lewat API anotasi bila log mentah tidak bisa diunduh.
-            grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|^error(\[[A-Z0-9]+\])?:| --> " /tmp/uji.log \
-              | head -n 160 | sed 's/^/::error::/'
-            exit "$st"
+          cargo clippy --workspace --all-targets 2>&1 | tee /tmp/clippy.log
+          c=${PIPESTATUS[0]}
+          if [ "$f" != 0 ] || [ "$st" != 0 ] || [ "$c" != 0 ]; then
+            grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|^error|^warning: unused| --> " \
+              /tmp/fmt.log /tmp/uji.log /tmp/clippy.log \
+              | head -n 200 | sed 's/^/::error::/'
+            exit 1
           fi
-      - name: cargo clippy --workspace --all-targets
-        run: cargo clippy --workspace --all-targets
 
   wasm:
     name: build WASM website
