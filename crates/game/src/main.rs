@@ -4158,6 +4158,9 @@ impl LayarLms {
     }
 
     fn mulai_dasbor(&mut self) {
+        // Layar pindah ke dasbor begitu masuk berhasil (fase Masuk hanya
+        // untuk form login; tanpa ini EXE tak pernah bisa Enter ke dunia).
+        self.fase = FaseLms::Dasbor;
         self.sibuk = true;
         let (tx, rx) = std::sync::mpsc::channel();
         self.receiver = Some(rx);
