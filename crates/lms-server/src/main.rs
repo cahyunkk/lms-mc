@@ -716,6 +716,20 @@ fn buka_db_dengan_konfigurasi(path: &Path, config: &Konfigurasi) -> Connection {
             dibuat_pada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
     )
     .expect("migrasi tabel Milestone 2 gagal");
+    // Unifikasi LMS x Entrepreneur World (v0.14.0): inventaris game
+    // (5 slot barang dagangan) ikut tersimpan di SATU database yang
+    // sama dengan akun/materi/kuis/sertifikat/misi/koin/badge/peringkat.
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS inventaris(
+            pengguna_id INTEGER PRIMARY KEY,
+            inv0 INTEGER NOT NULL DEFAULT 0,
+            inv1 INTEGER NOT NULL DEFAULT 0,
+            inv2 INTEGER NOT NULL DEFAULT 0,
+            inv3 INTEGER NOT NULL DEFAULT 0,
+            inv4 INTEGER NOT NULL DEFAULT 0,
+            diperbarui_pada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
+    )
+    .expect("migrasi inventaris unifikasi gagal");
     seed(&conn, config);
     conn
 }
@@ -1899,8 +1913,17 @@ fn token_cookie(headers: &HeaderMap) -> Option<String> {
     })
 }
 
-fn pengguna_dari_cookie(state: &AppState, headers: &HeaderMap) -> Option<Pengguna> {
-    let token = token_cookie(headers)?;
+/// Token dari header `Authorization: Bearer <token>` (klien APK/EXE/
+/// shell aplikasi yang tidak memakai cookie browser).
+fn token_bearer(headers: &HeaderMap) -> Option<String> {
+    let nilai = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let token = nilai.strip_prefix("Bearer ")?.trim();
+    (!token.is_empty()).then(|| token.to_owned())
+}
+
+/// Ambil pengguna dari token sesi (dipakai jalur cookie DAN Bearer —
+/// SATU tabel sesi, SATU akun untuk website/APK/EXE).
+fn pengguna_dari_token(state: &AppState, token: &str) -> Option<Pengguna> {
     let db = state.db.lock().ok()?;
     let hasil = db
         .query_row(
@@ -1976,6 +1999,25 @@ fn pengguna_dari_cookie(state: &AppState, headers: &HeaderMap) -> Option<Penggun
         kota,
         avatar,
     })
+}
+
+fn pengguna_dari_cookie(state: &AppState, headers: &HeaderMap) -> Option<Pengguna> {
+    let token = token_cookie(headers)?;
+    pengguna_dari_token(state, &token)
+}
+
+/// Autentikasi API lintas-perangkat: `Authorization: Bearer <token>`
+/// (APK/EXE/shell, tanpa cookie) ATAU cookie sesi (website). Kedua
+/// jalur memakai tabel sesi yang sama — satu akun, satu sesi, satu
+/// database. `true` pada hasil kedua = memakai Bearer: penjaga Origin
+/// dilonggarkan karena token bukan kredensial rentan CSRF (situs lain
+/// tidak bisa membacanya; permintaan lintas-asal wajib membawa token
+/// sendiri). Cookie tetap wajib Origin sama seperti sebelumnya.
+fn pengguna_dari_auth(state: &AppState, headers: &HeaderMap) -> Option<(Pengguna, bool)> {
+    if let Some(token) = token_bearer(headers) {
+        return pengguna_dari_token(state, &token).map(|p| (p, true));
+    }
+    pengguna_dari_cookie(state, headers).map(|p| (p, false))
 }
 
 fn csrf_ok(form: &FormMap, p: &Pengguna) -> bool {
@@ -2540,7 +2582,7 @@ async fn dashboard(State(state): State<AppState>, headers: HeaderMap) -> Respons
         Ok(p) => p,
         Err(r) => return r,
     };
-    let (kartu, badge, total_hadiah, notif, kelola_ringkas, ekonomi) = {
+    let (kartu, badge, total_hadiah, notif, kelola_ringkas, ekonomi, inventaris) = {
         let db = state.db.lock().unwrap();
         let notif = daftar_notifikasi(&db, pengguna.id);
         // Badge misi praktik dari progres_game.
@@ -2646,7 +2688,17 @@ async fn dashboard(State(state): State<AppState>, headers: HeaderMap) -> Respons
             html! {}
         };
         let ekonomi = ambil_ekonomi(&db, pengguna.id);
-        (kartu, badge, total_hadiah, notif, kelola_ringkas, ekonomi)
+        // Inventaris game (5 slot barang) dari database yang sama.
+        let inventaris = ambil_inventaris(&db, pengguna.id);
+        (
+            kartu,
+            badge,
+            total_hadiah,
+            notif,
+            kelola_ringkas,
+            ekonomi,
+            inventaris,
+        )
     };
     layout(
         "Dasbor",
@@ -2689,6 +2741,20 @@ async fn dashboard(State(state): State<AppState>, headers: HeaderMap) -> Respons
                     }
                 }
                 (bagian_ekonomi(ekonomi.as_ref()))
+                @if inventaris.iter().any(|&j| j > 0) {
+                    h2 { "Inventaris Dagang (Entrepreneur World)" }
+                    div.grid {
+                        @for (i, nama) in ["Biji Kopi", "Kopi Sangrai", "Kain Tenun", "Kerajinan Samarinda", "Amplang Samarinda"].iter().enumerate() {
+                            @if inventaris[i] > 0 {
+                                article.kartu {
+                                    span.badge { "STOK" }
+                                    h3 { (nama) }
+                                    p.meta { "Jumlah: " strong.angka { (inventaris[i]) } }
+                                }
+                            }
+                        }
+                    }
+                }
                 (bagian_notifikasi(&pengguna, &notif))
             } }
         },
@@ -4045,6 +4111,274 @@ async fn praktik(
     .into_response()
 }
 
+// ---------- API lintas-perangkat: SATU akun untuk website, APK, EXE ----------
+
+#[derive(Serialize)]
+struct ApiPenggunaBalas {
+    id: i64,
+    nama: String,
+    email: String,
+    avatar: String,
+}
+
+#[derive(Deserialize)]
+struct ApiMasukReq {
+    email: String,
+    kata_sandi: String,
+}
+
+#[derive(Serialize)]
+struct ApiMasukBalas {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pesan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pengguna: Option<ApiPenggunaBalas>,
+}
+
+fn balas_masuk(status: StatusCode, pesan: &str) -> Response {
+    let mut resp = Json(ApiMasukBalas {
+        ok: false,
+        pesan: Some(pesan.to_owned()),
+        token: None,
+        pengguna: None,
+    })
+    .into_response();
+    *resp.status_mut() = status;
+    resp
+}
+
+fn api_pengguna_balas(p: &Pengguna) -> ApiPenggunaBalas {
+    ApiPenggunaBalas {
+        id: p.id,
+        nama: p.nama.clone(),
+        email: p.email.clone(),
+        avatar: p.avatar.parameter(),
+    }
+}
+
+/// POST /api/masuk — login JSON untuk APK/EXE/shell aplikasi.
+/// Mengembalikan token sesi yang SAMA dengan sesi cookie website
+/// (tabel sesi tunggal): satu akun, satu sesi lintas-perangkat.
+/// Tanpa penjaga Origin (pra-autentikasi, dibatasi laju per IP+email).
+async fn api_masuk(
+    State(state): State<AppState>,
+    ConnectInfo(alamat): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<ApiMasukReq>,
+) -> Response {
+    let email = body.email.trim().to_lowercase();
+    let ip = ip_klien(&state, &headers, alamat);
+    if !batas_lolos(
+        &state,
+        &[
+            ("masuk-api", ip.clone(), 60, 300),
+            ("masuk-api-email", format!("{ip}:{email}"), 10, 300),
+        ],
+    ) {
+        return balas_masuk(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Terlalu banyak percobaan masuk. Tunggu beberapa menit.",
+        );
+    }
+    let kata_sandi = body.kata_sandi.trim();
+    if !email_valid(&email) || kata_sandi.is_empty() || kata_sandi.len() > 128 {
+        return balas_masuk(StatusCode::UNAUTHORIZED, "Email atau kata sandi salah.");
+    }
+    let hasil = {
+        let db = state.db.lock().unwrap();
+        db.query_row(
+            "SELECT id,kata_sandi_hash FROM pengguna WHERE email=?1",
+            params![email],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    };
+    let Some((pengguna_id, hash)) = hasil else {
+        return balas_masuk(StatusCode::UNAUTHORIZED, "Email atau kata sandi salah.");
+    };
+    let Ok(parsed) = PasswordHash::new(&hash) else {
+        return balas_masuk(StatusCode::UNAUTHORIZED, "Email atau kata sandi salah.");
+    };
+    if Argon2::default()
+        .verify_password(kata_sandi.as_bytes(), &parsed)
+        .is_err()
+    {
+        return balas_masuk(StatusCode::UNAUTHORIZED, "Email atau kata sandi salah.");
+    }
+    let token = buat_sesi(&state, pengguna_id);
+    let Some(pengguna) = pengguna_dari_token(&state, &token) else {
+        return balas_masuk(StatusCode::INTERNAL_SERVER_ERROR, "Gagal membuat sesi.");
+    };
+    Json(ApiMasukBalas {
+        ok: true,
+        pesan: None,
+        token: Some(token),
+        pengguna: Some(api_pengguna_balas(&pengguna)),
+    })
+    .into_response()
+}
+
+#[derive(Serialize)]
+struct ApiBadgeBalas {
+    slug: String,
+    judul: String,
+    ruangan: String,
+    hadiah: i64,
+}
+
+#[derive(Serialize)]
+struct ApiEkonomiDasbor {
+    koin: i64,
+    nilai_usaha: i64,
+    misi_harian_selesai: i64,
+    diperbarui_pada: String,
+}
+
+#[derive(Serialize)]
+struct ApiDasborBalas {
+    ok: bool,
+    pengguna: ApiPenggunaBalas,
+    ekonomi: Option<ApiEkonomiDasbor>,
+    inventaris: Vec<i64>,
+    badges: Vec<ApiBadgeBalas>,
+    misi_selesai: Vec<String>,
+}
+
+/// GET /api/dasbor — ringkasan untuk layar dasbor APK/EXE/shell:
+/// identitas, koin, inventaris, badge, dan misi yang sudah selesai.
+/// Menerima Bearer (APK/EXE) ATAU cookie (website) — data yang sama.
+async fn api_dasbor(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some((pengguna, _)) = pengguna_dari_auth(&state, &headers) else {
+        #[derive(Serialize)]
+        struct ApiGalat {
+            ok: bool,
+            pesan: String,
+        }
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiGalat {
+                ok: false,
+                pesan: "Sesi berakhir.".to_owned(),
+            }),
+        )
+            .into_response();
+    };
+    let db = state.db.lock().unwrap();
+    let ekonomi = ambil_ekonomi(&db, pengguna.id).map(|e| ApiEkonomiDasbor {
+        koin: e.koin,
+        nilai_usaha: e.nilai_usaha,
+        misi_harian_selesai: e.misi_harian_selesai,
+        diperbarui_pada: e.diperbarui_pada,
+    });
+    let inventaris = ambil_inventaris(&db, pengguna.id);
+    let badges = {
+        let mut stmt = db
+            .prepare(
+                "SELECT m.slug,m.judul,m.ruangan,pg.hadiah FROM progres_game pg
+                 JOIN misi m ON m.id=pg.misi_id WHERE pg.pengguna_id=?1 ORDER BY pg.id",
+            )
+            .unwrap();
+        stmt.query_map(params![pengguna.id], |r| {
+            Ok(ApiBadgeBalas {
+                slug: r.get(0)?,
+                judul: r.get(1)?,
+                ruangan: r.get(2)?,
+                hadiah: r.get(3)?,
+            })
+        })
+        .unwrap()
+        .filter_map(|r| r.ok())
+        .collect::<Vec<_>>()
+    };
+    let misi_selesai = {
+        let mut stmt = db
+            .prepare(
+                "SELECT m.slug FROM progres_game pg JOIN misi m ON m.id=pg.misi_id
+                 WHERE pg.pengguna_id=?1 ORDER BY pg.id",
+            )
+            .unwrap();
+        stmt.query_map(params![pengguna.id], |r| r.get::<_, String>(0))
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect::<Vec<_>>()
+    };
+    Json(ApiDasborBalas {
+        ok: true,
+        pengguna: api_pengguna_balas(&pengguna),
+        ekonomi,
+        inventaris,
+        badges,
+        misi_selesai,
+    })
+    .into_response()
+}
+
+/// Preflight CORS untuk /api/* (klien lintas-asal: shell APK saat
+/// memakai basis API absolut, harness uji). Respons final tetap
+/// divalidasi server (Origin untuk cookie, Bearer untuk aplikasi).
+async fn api_preflight() -> Response {
+    StatusCode::NO_CONTENT.into_response()
+}
+
+fn sematkan_cors(h: &mut HeaderMap, asal: &str) {
+    if let Ok(v) = HeaderValue::from_str(asal) {
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
+    }
+    h.insert(header::VARY, HeaderValue::from_static("Origin"));
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Authorization, Content-Type, X-EW-Event, X-EW-Body"),
+    );
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+}
+
+/// Lapisan CORS ringan: bila Origin ada, cantumkan header CORS agar
+/// klien lintas-asal (shell/harness) bisa MEMBACA respons. Keamanan
+/// tetap di handler: cookie lintas-asal ditolak penjaga Origin;
+/// Bearer wajib membawa token sendiri. Tidak ada
+/// Access-Control-Allow-Credentials — cookie lintas-asal memang tidak
+/// didukung.
+async fn cors_api(req: Request<Body>, next: Next) -> Response {
+    let asal = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_owned());
+    if req.method() == axum::http::Method::OPTIONS {
+        let mut resp: Response = Response::new(Body::empty());
+        *resp.status_mut() = StatusCode::NO_CONTENT;
+        if let Some(a) = &asal {
+            sematkan_cors(resp.headers_mut(), a);
+        }
+        return resp;
+    }
+    let mut resp = next.run(req).await;
+    if let Some(a) = &asal {
+        sematkan_cors(resp.headers_mut(), a);
+    }
+    resp
+}
+
+fn ambil_inventaris(conn: &Connection, pengguna_id: i64) -> Vec<i64> {
+    conn.query_row(
+        "SELECT inv0,inv1,inv2,inv3,inv4 FROM inventaris WHERE pengguna_id=?1",
+        params![pengguna_id],
+        |r| Ok(vec![r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| vec![0, 0, 0, 0, 0])
+}
+
 #[derive(Deserialize)]
 struct ApiProgres {
     misi: String,
@@ -4074,7 +4408,7 @@ async fn api_progres_game(
     headers: HeaderMap,
     Json(body): Json<ApiProgres>,
 ) -> Response {
-    let Some(pengguna) = pengguna_dari_cookie(&state, &headers) else {
+    let Some((pengguna, via_bearer)) = pengguna_dari_auth(&state, &headers) else {
         return balas_api(StatusCode::UNAUTHORIZED, false, false, 0);
     };
     let header_event_ok = headers
@@ -4082,7 +4416,9 @@ async fn api_progres_game(
         .and_then(|v| v.to_str().ok())
         .map(|v| v == "1")
         .unwrap_or(false);
-    if !header_event_ok || !origin_ok(&headers) {
+    // Origin wajib sama hanya untuk cookie; klien Bearer (APK/EXE)
+    // membawa token sendiri sehingga lolos tanpa syarat Origin.
+    if !header_event_ok || (!via_bearer && !origin_ok(&headers)) {
         return balas_api(StatusCode::FORBIDDEN, false, false, 0);
     }
     if !pola_slug_valid(&body.misi) || !pola_event_valid(&body.event_id) {
@@ -4136,6 +4472,17 @@ async fn api_progres_game(
                     format_angka_id(misi.hadiah)
                 ),
             );
+            // Koin di SATU database ikut bertambah saat misi selesai
+            // (bila ringkasan ekonomi sudah pernah tersinkron). Nilai
+            // berikutnya dari game selalu absolut (termasuk hadiah ini),
+            // jadi ringkasan berikutnya menstabilkan — bukan menggandakan.
+            db.execute(
+                "UPDATE ringkasan_ekonomi SET koin=koin+?2,
+                     diperbarui_pada=CURRENT_TIMESTAMP
+                 WHERE pengguna_id=?1",
+                params![pengguna.id, misi.hadiah],
+            )
+            .ok();
             balas_api(StatusCode::OK, true, false, misi.hadiah)
         }
         Err(_) => {
@@ -4158,44 +4505,95 @@ async fn api_progres_game(
 }
 
 /// Jembatan postMessage iframe game -> API LMS (same-origin saja).
-/// Menerima event misi selesai dan ringkasan ekonomi dari game WASM.
+/// Menerima event misi selesai, ringkasan ekonomi, dan avatar dari
+/// game WASM. Semua pesan lewat antrean offline sementara (localStorage
+/// halaman praktik): gagal/koneksi putus -> coba lagi otomatis saat
+/// load ulang / event online. Inventaris game ikut diteruskan.
 const SKRIP_JEMBATAN_GAME: &str = r#"
+var EW_KUNCI_ANTRE_INDUK = 'ew-antre-induk-v1';
+function ewAntreInduk() {
+  try {
+    var a = JSON.parse(window.localStorage.getItem(EW_KUNCI_ANTRE_INDUK) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
+function ewSimpanAntreInduk(a) {
+  try { window.localStorage.setItem(EW_KUNCI_ANTRE_INDUK, JSON.stringify(a.slice(-30))); } catch (e) {}
+}
+var ewIndukKirim = false;
+function ewKirimAntreInduk() {
+  if (ewIndukKirim) return;
+  var antre = ewAntreInduk();
+  if (!antre.length) return;
+  ewIndukKirim = true;
+  var item = antre[0];
+  fetch(item.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-EW-Event': '1' },
+    credentials: 'same-origin',
+    body: JSON.stringify(item.isi)
+  }).then(function (r) {
+    return r.json().catch(function () { return null; }).then(function (j) {
+      // 409 = misi prasyarat belum selesai: tetap di antrean.
+      if (r.ok) {
+        ewSimpanAntreInduk(ewAntreInduk().slice(1));
+        if (item.ui === 'ekonomi') {
+          var el = document.getElementById('ringkasan-ekonomi');
+          if (el && j && j.ok) {
+            el.textContent = 'EW Coin: ' + j.koin.toLocaleString('id-ID') +
+              ' - Nilai usaha: ' + j.nilai_usaha.toLocaleString('id-ID') +
+              ' - Misi harian selesai: ' + j.misi_harian_selesai.toLocaleString('id-ID') +
+              ' (ringkasan praktik, bukan nilai resmi)';
+          }
+        }
+      } else if (r.status !== 409) {
+        // Galat sementara (offline/server sibuk): buang bila ditolak
+        // permanen (400/401/403), simpan bila5xx agar dicoba lagi.
+        if (r.status >= 400 && r.status < 500 && r.status !== 429) {
+          ewSimpanAntreInduk(ewAntreInduk().slice(1));
+        }
+      }
+    });
+  }).catch(function () {
+    /* offline: item tetap di antrean, coba lagi nanti */
+  }).finally(function () {
+    ewIndukKirim = false;
+    if (ewAntreInduk().length) { window.setTimeout(ewKirimAntreInduk, 15000); }
+  });
+}
+function ewTundaInduk(url, isi, ui) {
+  var antre = ewAntreInduk();
+  antre.push({ url: url, isi: isi, ui: ui || null });
+  ewSimpanAntreInduk(antre);
+  ewKirimAntreInduk();
+}
+window.addEventListener('online', ewKirimAntreInduk);
 window.addEventListener('message', function (e) {
   if (e.origin !== window.location.origin) return;
   var d = e.data;
   if (!d || typeof d !== 'object') return;
-  function kirim(url, isi) {
-    return fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-EW-Event': '1' },
-      body: JSON.stringify(isi)
-    });
-  }
   if (d.tipe === 'ringkasan-ekonomi') {
     if (typeof d.event_id !== 'string') return;
     var koin = Number(d.koin), nilai = Number(d.nilai_usaha), misi = Number(d.misi_harian_selesai);
     if (!isFinite(koin) || !isFinite(nilai) || !isFinite(misi)) return;
-    kirim('/api/ringkasan-ekonomi', {
+    var isi = {
       event_id: d.event_id, koin: Math.trunc(koin),
       nilai_usaha: Math.trunc(nilai), misi_harian_selesai: Math.trunc(misi)
-    }).then(function (r) { return r.json(); }).then(function (j) {
-      var el = document.getElementById('ringkasan-ekonomi');
-      if (el && j && j.ok) {
-        el.textContent = 'EW Coin: ' + j.koin.toLocaleString('id-ID') +
-          ' - Nilai usaha: ' + j.nilai_usaha.toLocaleString('id-ID') +
-          ' - Misi harian selesai: ' + j.misi_harian_selesai.toLocaleString('id-ID') +
-          ' (ringkasan praktik, bukan nilai resmi)';
-      }
-    }).catch(function () {});
+    };
+    if (Array.isArray(d.inventaris) && d.inventaris.length === 5) {
+      isi.inventaris = d.inventaris.map(function (x) { return Math.trunc(Number(x)) || 0; });
+    }
+    ewTundaInduk('/api/ringkasan-ekonomi', isi, 'ekonomi');
   } else if (d.tipe === 'avatar-berubah') {
     if (typeof d.avatar !== 'string' || d.avatar.length > 64) return;
-    kirim('/api/avatar', { avatar: d.avatar }).catch(function () {});
+    ewTundaInduk('/api/avatar', { avatar: d.avatar });
   } else if (d.tipe === 'misi-selesai' || d.tipe === 'progres-game' || d.tipe === 'misi') {
     var slug = d.misi || d.slug;
     if (typeof slug !== 'string' || typeof d.event_id !== 'string') return;
-    kirim('/api/progres-game', { misi: slug, event_id: d.event_id }).catch(function () {});
+    ewTundaInduk('/api/progres-game', { misi: slug, event_id: d.event_id });
   }
 });
+ewKirimAntreInduk();
 "#;
 
 #[derive(Serialize)]
@@ -4216,7 +4614,7 @@ async fn api_avatar(
     headers: HeaderMap,
     Json(body): Json<ApiAvatar>,
 ) -> Response {
-    let Some(pengguna) = pengguna_dari_cookie(&state, &headers) else {
+    let Some((pengguna, via_bearer)) = pengguna_dari_auth(&state, &headers) else {
         return (
             StatusCode::UNAUTHORIZED,
             Json(ApiAvatarBalas {
@@ -4231,7 +4629,7 @@ async fn api_avatar(
         .and_then(|v| v.to_str().ok())
         .map(|v| v == "1")
         .unwrap_or(false);
-    if !header_ok || !origin_ok(&headers) {
+    if !header_ok || (!via_bearer && !origin_ok(&headers)) {
         return (
             StatusCode::FORBIDDEN,
             Json(ApiAvatarBalas {
@@ -4326,6 +4724,10 @@ struct ApiEkonomi {
     koin: i64,
     nilai_usaha: i64,
     misi_harian_selesai: i64,
+    /// 5 slot inventaris game (barang dagangan). Opsional agar klien
+    /// lama tetap kompatibel; bila dikirim wajib len 5 dan wajar.
+    #[serde(default)]
+    inventaris: Option<Vec<i64>>,
 }
 
 #[derive(Serialize)]
@@ -4362,7 +4764,7 @@ async fn api_ringkasan_ekonomi(
     headers: HeaderMap,
     Json(body): Json<ApiEkonomi>,
 ) -> Response {
-    let Some(pengguna) = pengguna_dari_cookie(&state, &headers) else {
+    let Some((pengguna, via_bearer)) = pengguna_dari_auth(&state, &headers) else {
         return balas_ekonomi(StatusCode::UNAUTHORIZED, false, false, None);
     };
     let header_event_ok = headers
@@ -4370,7 +4772,8 @@ async fn api_ringkasan_ekonomi(
         .and_then(|v| v.to_str().ok())
         .map(|v| v == "1")
         .unwrap_or(false);
-    if !header_event_ok || !origin_wajib_ok(&headers) {
+    // Origin wajib sama hanya untuk cookie; Bearer (APK/EXE) lolos.
+    if !header_event_ok || (!via_bearer && !origin_wajib_ok(&headers)) {
         return balas_ekonomi(StatusCode::FORBIDDEN, false, false, None);
     }
     if !batas_lolos(&state, &[("api-game", pengguna.id.to_string(), 60, 60)]) {
@@ -4379,7 +4782,11 @@ async fn api_ringkasan_ekonomi(
     let angka_wajar = (0..=1_000_000).contains(&body.koin)
         && (0..=10_000_000).contains(&body.nilai_usaha)
         && (0..=100).contains(&body.misi_harian_selesai);
-    if !pola_event_valid(&body.event_id) || !angka_wajar {
+    let inventaris_wajar = match &body.inventaris {
+        None => true,
+        Some(v) => v.len() == 5 && v.iter().all(|&x| (0..=1_000_000).contains(&x)),
+    };
+    if !pola_event_valid(&body.event_id) || !angka_wajar || !inventaris_wajar {
         return balas_ekonomi(StatusCode::BAD_REQUEST, false, false, None);
     }
     let db = state.db.lock().unwrap();
@@ -4397,6 +4804,18 @@ async fn api_ringkasan_ekonomi(
                 params![pengguna.id, body.koin, body.nilai_usaha, body.misi_harian_selesai],
             )
             .ok();
+            // Inventaris game (5 slot barang) ikut tersimpan di
+            // database yang sama dengan akun/koin/badge.
+            if let Some(inv) = &body.inventaris {
+                db.execute(
+                    "INSERT INTO inventaris(pengguna_id,inv0,inv1,inv2,inv3,inv4,diperbarui_pada)
+                     VALUES(?1,?2,?3,?4,?5,?6,CURRENT_TIMESTAMP)
+                     ON CONFLICT(pengguna_id) DO UPDATE SET inv0=?2,inv1=?3,inv2=?4,
+                         inv3=?5,inv4=?6,diperbarui_pada=CURRENT_TIMESTAMP",
+                    params![pengguna.id, inv[0], inv[1], inv[2], inv[3], inv[4]],
+                )
+                .ok();
+            }
             let e = ambil_ekonomi(&db, pengguna.id);
             balas_ekonomi(StatusCode::OK, true, false, e.as_ref())
         }
@@ -8094,6 +8513,11 @@ fn buat_router(state: AppState) -> Router {
         .route("/api/progres-game", post(api_progres_game))
         .route("/api/ringkasan-ekonomi", post(api_ringkasan_ekonomi))
         .route("/api/avatar", post(api_avatar))
+        // API lintas-perangkat (website, APK, EXE): login JSON +
+        // dasbor ringkas; preflight OPTIONS semua jalur /api/*.
+        .route("/api/masuk", post(api_masuk))
+        .route("/api/dasbor", get(api_dasbor))
+        .route("/api/{*sisa}", axum::routing::options(api_preflight))
         .route("/kelola", get(kelola_get))
         .route("/kelola/kursus/baru", get(kursus_baru_get))
         .route("/kelola/kursus", post(kursus_baru_post))
@@ -8138,6 +8562,7 @@ fn buat_router(state: AppState) -> Router {
         .route("/game/{*path}", get(berkas_game))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .layer(middleware::from_fn(cors_api))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             lapisan_keamanan,
@@ -8954,5 +9379,198 @@ mod tests {
 
         server.abort();
         std::fs::remove_dir_all(&akar).ok();
+    }
+
+    /// Unifikasi LMS x Entrepreneur World (v0.14.0): SATU akun login
+    /// lintas perangkat. /api/masuk mengembalikan token sesi yang sama
+    /// dengan cookie website; /api/dasbor, progres misi, koin, dan
+    /// inventaris jalan lewat Bearer tanpa Origin (jalur APK/EXE);
+    /// penjaga Origin tetap menolak cookie lintas-asal.
+    #[tokio::test]
+    async fn unifikasi_api_bearer_dan_dasbor() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let config = Konfigurasi::pengembangan();
+        let state = state_uji(config);
+        let app = buat_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .ok();
+        });
+
+        async fn minta(port: u16, permintaan: String) -> String {
+            let mut aliran = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            aliran.write_all(permintaan.as_bytes()).await.unwrap();
+            let mut isi = Vec::new();
+            aliran.read_to_end(&mut isi).await.unwrap();
+            String::from_utf8_lossy(&isi).into_owned()
+        }
+        fn permintaan(
+            port: u16,
+            metode: &str,
+            path: &str,
+            header_tambahan: &str,
+            isi: Option<&str>,
+        ) -> String {
+            let isi = isi.unwrap_or("");
+            format!(
+                "{metode} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+                 Content-Type: application/json\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n{header_tambahan}\r\n{isi}",
+                isi.len()
+            )
+        }
+        fn isi_body(r: &str) -> &str {
+            r.split("\r\n\r\n").nth(1).unwrap_or("")
+        }
+        fn ambil_token(r: &str) -> String {
+            let b = isi_body(r);
+            let i = b.find("\"token\":\"").expect("token ada di balasan") + 9;
+            let s = &b[i..];
+            s[..s.find('"').expect("token terutup")].to_owned()
+        }
+
+        // Login JSON salah ->401 tanpa token.
+        let r = minta(
+            port,
+            permintaan(
+                port,
+                "POST",
+                "/api/masuk",
+                "",
+                Some(r#"{"email":"siswa@mulaiusaha.id","kata_sandi":"salah"}"#),
+            ),
+        )
+        .await;
+        assert!(r.contains("401"), "{r}");
+
+        // Login JSON benar -> token sesi + identitas akun yang sama.
+        let r = minta(
+            port,
+            permintaan(
+                port,
+                "POST",
+                "/api/masuk",
+                "",
+                Some(r#"{"email":"siswa@mulaiusaha.id","kata_sandi":"siswa123"}"#),
+            ),
+        )
+        .await;
+        assert!(r.contains("200"), "{r}");
+        assert!(isi_body(&r).contains("Budi Santoso"), "{r}");
+        let token = ambil_token(&r);
+        let bearer = format!("Authorization: Bearer {token}\r\n");
+
+        // Preflight CORS /api/*.
+        let r = minta(
+            port,
+            permintaan(
+                port,
+                "OPTIONS",
+                "/api/masuk",
+                "Origin: http://shell.apk\r\n",
+                None,
+            ),
+        )
+        .await;
+        assert!(r.contains("204"), "{r}");
+        assert!(
+            r.to_lowercase()
+                .contains("access-control-allow-origin: http://shell.apk"),
+            "{r}"
+        );
+
+        // Dasbor Bearer tanpa Origin: identitas + status awal.
+        let r = minta(port, permintaan(port, "GET", "/api/dasbor", &bearer, None)).await;
+        assert!(r.contains("200"), "{r}");
+        let b = isi_body(&r);
+        assert!(b.contains("\"ok\":true"), "{b}");
+        assert!(b.contains("Budi Santoso"), "{b}");
+        assert!(b.contains("\"misi_selesai\":[]"), "{b}");
+        assert!(b.contains("\"inventaris\":[0,0,0,0,0]"), "{b}");
+
+        // Ringkasan ekonomi + inventaris lewat Bearer, Origin asing
+        // ditolerir untuk Bearer (bukan cookie).
+        let r = minta(
+            port,
+            permintaan(
+                port,
+                "POST",
+                "/api/ringkasan-ekonomi",
+                &format!("{bearer}X-EW-Event: 1\r\nOrigin: http://contoh.lain\r\n"),
+                Some(r#"{"event_id":"ekonomi-1","koin":100,"nilai_usaha":140,"misi_harian_selesai":1,"inventaris":[2,0,1,0,0]}"#),
+            ),
+        )
+        .await;
+        assert!(r.contains("200"), "{r}");
+        assert!(isi_body(&r).contains("\"koin\":100"), "{r}");
+
+        // Selesaikan misi pertama lewat Bearer tanpa Origin sama sekali.
+        let r = minta(
+            port,
+            permintaan(
+                port,
+                "POST",
+                "/api/progres-game",
+                &format!("{bearer}X-EW-Event: 1\r\n"),
+                Some(r#"{"misi":"ide-usaha","event_id":"ide-usaha-selesai"}"#),
+            ),
+        )
+        .await;
+        assert!(r.contains("200"), "{r}");
+        assert!(isi_body(&r).contains("\"ok\":true"), "{r}");
+        assert!(isi_body(&r).contains("\"duplikat\":false"), "{r}");
+
+        // Koin ikut bertambah (100 + hadiah25); badge + misi terekam.
+        let r = minta(port, permintaan(port, "GET", "/api/dasbor", &bearer, None)).await;
+        let b = isi_body(&r).to_owned();
+        assert!(b.contains("\"koin\":125"), "{b}");
+        assert!(b.contains("\"misi_selesai\":[\"ide-usaha\"]"), "{b}");
+        assert!(b.contains("Ide Usaha"), "{b}");
+        assert!(b.contains("\"inventaris\":[2,0,1,0,0]"), "{b}");
+
+        // Cookie + Origin asing TETAP ditolak (CSRF tetap dijaga).
+        // Ambil cookie lewat form login (Origin sama host).
+        let r_form = minta(
+            port,
+            format!(
+                "POST /masuk HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+                 Origin: http://127.0.0.1:{port}\r\n\
+                 Content-Type: application/x-www-form-urlencoded\r\n\
+                 Content-Length: 47\r\nConnection: close\r\n\r\n\
+                 email=siswa%40mulaiusaha.id&kata_sandi=siswa123"
+            ),
+        )
+        .await;
+        let _ = r;
+        let cookie = r_form
+            .to_lowercase()
+            .split("set-cookie:")
+            .nth(1)
+            .and_then(|s| s.split(';').next())
+            .map(|s| s.trim().to_owned())
+            .expect("cookie sesi terbit");
+        let r = minta(
+            port,
+            permintaan(
+                port,
+                "POST",
+                "/api/progres-game",
+                &format!("Cookie: {cookie}\r\nX-EW-Event: 1\r\nOrigin: http://jahat.example\r\n"),
+                Some(r#"{"misi":"modal-awal","event_id":"modal-awal-selesai"}"#),
+            ),
+        )
+        .await;
+        assert!(r.contains("403"), "cookie lintas-asal wajib403: {r}");
+
+        server.abort();
     }
 }

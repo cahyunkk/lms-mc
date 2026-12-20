@@ -20,11 +20,11 @@ rm -rf build/classes/* build/dex build/base.apk build/unsigned.apk build/aligned
 mkdir -p build/dex
 # Ikon launcher (res/mipmap-*) dikompilasi aapt2 lalu di-link.
 "$BT/aapt2" compile --dir res -o build/res.zip
-# versionCode 18 agar APK HUD mobile ini terpasang sebagai update
-# di atas v0.13.3 (versionCode 17) dengan keystore yang sama.
+# versionCode 19: update di atas v0.13.4 (versionCode 18) dengan
+# keystore yang sama — satu versi produk 0.14.0 (website/APK/EXE).
 "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml \
   --min-sdk-version 24 --target-sdk-version 35 \
-  --version-code 18 --version-name 0.13.4 build/res.zip
+  --version-code 19 --version-name 0.14.0 build/res.zip
 "$JAVAC" -source 17 -target 17 -cp "$JAR" -d build/classes \
   src/id/mulaiusaha/entrepreneurworld/MainActivity.java
 "$BT/d8" --lib "$JAR" --min-api 24 --output build/dex \

@@ -259,6 +259,20 @@ SHA-256 artefak. Test game 79/79 + server 21/21. Installer NSIS
 per-user kini ada di repo (`app-windows/entrepreneur-world.nsi`).
 Belum teruji di PC/HP Fajar.
 
+Milestone 15 / v0.14.0 (20 Des 2026): UNIFIKASI LMS + Entrepreneur
+World — satu repo, satu server, satu akun lintas website/APK/EXE.
+Server: endpoint `/api/masuk` + `/api/dasbor` + `/api/avatar` (Bearer
+`pengguna_dari_auth`), tabel `inventaris`, CORS preflight, test
+`unifikasi_api_bearer_dan_dasbor`. EXE: layar MASUK LMS native
+(`lms_native.rs` — HTTP polos, sesi `entrepreneur-world-sesi.txt`,
+antrean offline `entrepreneur-world-antrean.txt`) menggantikan mode
+demo terpisah; seed status server sebelum dunia/ekonomi dibaca; gate
+login di loop utama. Shell APK: login dasbor + proxy `/api` di
+MainActivity (`X-EW-Body` base64). Glue game: `ewApiFetch` + antrean
+`ew-antre-induk-v1`. Uji: `tools/ew-unifikasi-e2e.mjs` (gerbang
+`UNIFIKASI_LULUS`) + `tools/capture-exe-uji.ps1` (gerbang
+`EXE_UJI_LULUS`) di CI; BACA-DULU ditulis ulang. Tanpa deploy.
+
 Belum: uji EXE/APK di perangkat Fajar, performa HP nyata terukur,
 tint oak + regenerasi atlas (butuh numpy), prioritas sisa
 (blok custom, kota lanjutan, fisika/kamera, HUD, online

@@ -3,47 +3,437 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Mulai Usaha dari Nol di Samarinda</title>
+<title>Entrepreneur World — LMS</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0f0a1a;color:#fff}
-.wrap{max-width:880px;margin:0 auto;padding:22px}
-.badge{display:inline-block;background:#3f6b1c;border:3px solid #7bc043;padding:6px 10px;font-weight:800}
-h1{font-size:clamp(28px,6vw,52px);line-height:1.05;margin:16px 0 8px}
-p{color:#e8e2f5;line-height:1.6}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:20px 0}
-.kartu{background:#f5f0e1;color:#1e1e1e;border:4px solid #5d9b2f;padding:16px;box-shadow:6px 6px 0 #000}
-.kartu p{color:#333}.btn{display:block;text-align:center;background:#3f6b1c;color:#fff;border:4px solid #7bc043;
-padding:16px;font-size:19px;font-weight:900;text-decoration:none;box-shadow:5px 5px 0 #000;margin:12px 0}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#0f0a1a;color:#fff;min-height:100vh}
+.wrap{max-width:900px;margin:0 auto;padding:18px}
+.badge{display:inline-block;background:#3f6b1c;border:3px solid #7bc043;padding:5px 9px;font-weight:800;font-size:13px}
+h1{font-size:clamp(24px,5vw,40px);line-height:1.05;margin:12px 0 6px}
+h2{font-size:20px;margin:18px 0 8px}
+p{color:#e8e2f5;line-height:1.55}
+.kartu{background:#f5f0e1;color:#1e1e1e;border:4px solid #5d9b2f;padding:14px;box-shadow:5px 5px 0 #000;margin:10px 0}
+.kartu p{color:#333}
+.btn{display:block;text-align:center;background:#3f6b1c;color:#fff;border:4px solid #7bc043;
+padding:14px;font-size:17px;font-weight:900;text-decoration:none;box-shadow:4px 4px 0 #000;margin:10px 0;cursor:pointer}
 .btn.lembut{background:#2d2d2d;border-color:#c6c6c6}
-label{display:block;font-weight:700;margin:12px 0 6px}input{width:100%;padding:13px;font-size:17px;border:3px solid #5d9b2f}
-.kecil{font-size:14px;color:#cfc6e8}
+.btn:disabled{opacity:.55;cursor:default}
+label{display:block;font-weight:700;margin:10px 0 4px}
+input{width:100%;padding:12px;font-size:16px;border:3px solid #5d9b2f}
+.kecil{font-size:13px;color:#cfc6e8}
+.sukses{background:#1d3a12;border:2px solid #7bc043;color:#d7ffbe;padding:8px;font-weight:700}
+.galat{background:#3a1212;border:2px solid #e05b5b;color:#ffd7d7;padding:8px;font-weight:700}
+.status{background:#1d1430;border:2px solid #5d9b2f;padding:7px 10px;font-size:13px;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.pil{display:inline-block;background:#2d2d2d;border:2px solid #7bc043;color:#fff;padding:8px 12px;font-weight:800;margin:4px 6px 0 0;cursor:pointer;font-size:14px}
+.pil[disabled]{opacity:.45;cursor:default}
+#tampilan-game iframe{width:100%;height:min(64vh,520px);border:4px solid #5d9b2f;background:#000;display:block}
+.tersembunyi{display:none}
 </style>
 </head>
 <body>
 <main class="wrap">
-<span class="badge">APP MANDIRI - TANPA AKUN MINECRAFT</span>
-<h1>Mulai Usaha dari Nol di Samarinda</h1>
-<p>Belajar materinya, praktik bisnisnya di <strong>Entrepreneur World</strong>.
-Mode demo lokal di HP ini: progres game tersimpan di perangkat.
-Sinkron akun LMS penuh mengikuti server LMS saat sudah deploy.</p>
+<span class="badge">SATU AKUN: WEBSITE + APK + EXE</span>
+<h1>Entrepreneur World</h1>
+<p>Belajar materi, kerjakan kuis, lalu praktik bisnis di dunia 3D.
+Progres, koin, lencana, dan avatar tersimpan di <strong>satu server LMS</strong> —
+sama dengan yang dipakai website dan EXE Windows.</p>
 
-<section class="grid">
-<article class="kartu"><h2>1. Ide Usaha</h2><p>Temui Bu Sari di Galeri Bisnis timur, amati etalase kuliner, jasa, dan kerajinan Samarinda.</p></article>
-<article class="kartu"><h2>2. Modal Awal</h2><p>Ke Kios Modal barat, hitung modal awal dan kenali harga bursa komoditas.</p></article>
-<article class="kartu"><h2>3. Tantangan Usaha</h2><p>Masuk Arena Tantangan utara dan selesaikan tantangan keputusan usaha.</p></article>
+<div id="galat" class="galat tersembunyi" role="alert"></div>
+<div id="sukses" class="sukses tersembunyi" role="status"></div>
+
+<!-- ===== LAYAR MASUK ===== -->
+<section id="tampilan-masuk">
+<div class="kartu">
+<h2>Masuk dengan akun LMS</h2>
+<label for="server">Alamat server LMS</label>
+<input id="server" type="url" inputmode="url" placeholder="http://192.168.1.5:3100" autocomplete="off">
+<p class="kecil">Isi alamat PC yang menjalankan <strong>lms-server</strong> pada jaringan Wi-Fi yang sama
+(contoh <code>http://192.168.1.5:3100</code>; emulator Android memakai <code>http://10.0.2.2:3100</code>).
+Sudah pernah masuk? alamat diingat otomatis.</p>
+<label for="email">Email</label>
+<input id="email" type="email" autocomplete="username" placeholder="siswa@mulaiusaha.id">
+<label for="kata-sandi">Kata sandi</label>
+<input id="kata-sandi" type="password" autocomplete="current-password">
+<button id="tombol-masuk" class="btn" type="button">MASUK</button>
+<p class="kecil">Belum punya akun? Daftar dulu di website LMS — akun yang sama langsung bisa dipakai di sini.</p>
+</div>
 </section>
 
-<label for="nama">Nama pemain demo</label>
-<input id="nama" autocomplete="name" placeholder="Contoh: Fajar">
-<a class="btn" id="main" href="game/index.html?pengguna=demo-android">MAIN ENTREPRENEUR WORLD</a>
-<a class="btn lembut" href="game/index.html?misi=ide-usaha&amp;pengguna=demo-android">MULAI MISI 1: IDE USAHA</a>
-<p class="kecil">Kontrol HP: joystick kiri untuk jalan, geser sisi kanan layar untuk kamera,
-tombol LOMPAT dan INTERAKSI di layar, MENU untuk jarak render/kualitas/suara/reset.
-Putar HP mendatar agar tombol tidak sempit. Misi wajib urut 1-2-3.</p>
-</main>
+<!-- ===== LAYAR DASBOR + GAME ===== -->
+<section id="tampilan-dasbor" class="tersembunyi">
+<div class="kartu">
+<h2 id="nama-akun">—</h2>
+<p id="email-akun" class="kecil"></p>
+<div class="status" id="status-sinkron">Menyiapkan…</div>
+<div class="grid">
+<article class="kartu"><h3>EW Coin</h3><p id="koin" class="angka">—</p></article>
+<article class="kartu"><h3>Lencana Misi</h3><p id="jumlah-badge">—</p></article>
+<article class="kartu"><h3>Misi Selesai</h3><p id="daftar-misi">—</p></article>
+</div>
+<div id="daftar-badge"></div>
+<button id="tombol-muat" class="btn lembut" type="button">MUAT ULANG DASBOR</button>
+<button id="tombol-keluar" class="btn lembut" type="button">KELUAR (GANTI AKUN)</button>
+</div>
+
+<div class="kartu">
+<h2>Main Entrepreneur World</h2>
+<p>Dunia 3D yang sama dengan website. Selesaikan misi untuk mendapat koin dan lencana —
+langsung tersinkron ke akun ini.</p>
+<button id="tombol-main" class="btn" type="button">MASUK DUNIA</button>
+<p class="kecil">Misi (bisa langsung dimulai):</p>
+<span id="pil-misi"></span>
+</div>
+
+<section id="tampilan-game" class="tersembunyi">
+<iframe id="bingkai-game" title="Entrepreneur World" src="about:blank"></iframe>
+<p class="kecil">Selesai main? Tekan tombol di bawah untuk kembali ke dasbor.
+Bila jaringan putus, progres tetap tersimpan di perangkat dan dikirim ulang otomatis.</p>
+<button id="tombol-dasbor" class="btn lembut" type="button">KEMBALI KE DASBOR</button>
+</section>
+</section>
+
+<p class="kecil">Entrepreneur World v0.14.0 — LMS Mulai Usaha Samarinda. Mode offline: progres
+disimpan sementara di perangkat, sinkron otomatis saat server terjangkau.</p>
+
 <script>
-var nama=document.getElementById('nama');
-try{nama.value=localStorage.getItem('ew-nama-demo')||'';}catch(e){}
-nama.addEventListener('change',function(){try{localStorage.setItem('ew-nama-demo',nama.value);}catch(e){}});
+(function () {
+  var KUNCI_SERVER = "ew-server";
+  var KUNCI_TOKEN_PREFIX = "ew-token:u";
+  var PROXY = window.location.hostname === "appassets.androidplatform.net";
+  var MISI = [
+    {slug: "ide-usaha", nama: "1. Ide Usaha"},
+    {slug: "modal-awal", nama: "2. Modal Awal"},
+    {slug: "tantangan-usaha", nama: "3. Tantangan Usaha"}
+  ];
+  var token = null, pengguna = null, server = "";
+
+  function $(id) { return document.getElementById(id); }
+  function tampilkan(id, teks) {
+    var el = $(id); el.textContent = teks; el.classList.remove("tersembunyi");
+  }
+  function sembunyikan(id) { $(id).classList.add("tersembunyi"); }
+  function galat(pesan) { tampilkan("galat", pesan); sembunyikan("sukses"); }
+  function bersih() { sembunyikan("galat"); sembunyikan("sukses"); }
+
+  function bacaServer() {
+    var s = "";
+    try { s = localStorage.getItem(KUNCI_SERVER) || ""; } catch (e) {}
+    if (!s) {
+      // Default untuk pengembangan: server di PC yang sama / emulator.
+      s = "http://10.0.2.2:3100";
+    }
+    return s.replace(/\/+$/, "");
+  }
+  function simpanServer(s) {
+    try { localStorage.setItem(KUNCI_SERVER, s); } catch (e) {}
+    if (window.EWApp && window.EWApp.setServer) {
+      try { window.EWApp.setServer(s); } catch (e) {}
+    }
+  }
+  // Basis API: di APK memakai proxy aset (https -> server via Java,
+  // tanpa mixed content); di harness/dasar web memakai URL absolut.
+  function apiBase() { return PROXY ? "" : server; }
+  function kunciToken(id) { return KUNCI_TOKEN_PREFIX + id; }
+  function bacaToken() {
+    if (token) return token;
+    try {
+      var t = localStorage.getItem(kunciToken(pengguna ? pengguna.id : ""));
+      if (t) { token = t; }
+    } catch (e) {}
+    return token;
+  }
+
+  function api(path, opt) {
+    opt = opt || {};
+    var headers = opt.headers || {};
+    headers["Content-Type"] = "application/json";
+    headers["X-EW-Event"] = "1";
+    var t = bacaToken();
+    if (t) headers["Authorization"] = "Bearer " + t;
+    var url = apiBase() + path;
+    var init = {method: opt.method || "GET", headers: headers};
+    if (opt.body !== undefined) {
+      if (PROXY) {
+        // Proxy APK hanya bisa membaca header, bukan body POST.
+        headers["X-EW-Body"] = btoa(unescape(encodeURIComponent(opt.body)));
+      } else {
+        init.body = opt.body;
+        init.credentials = "same-origin";
+      }
+    }
+    return fetch(url, init);
+  }
+
+  // ---- Antrean offline (cache sementara, sinkron saat online) ----
+  var KUNCI_ANTRE = "ew-antre-shell-v1";
+  function ambilAntre() {
+    try {
+      var a = JSON.parse(localStorage.getItem(KUNCI_ANTRE) || "[]");
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+  function simpanAntre(a) {
+    try { localStorage.setItem(KUNCI_ANTRE, JSON.stringify(a.slice(-30))); } catch (e) {}
+  }
+  var kirimSedang = false;
+  function kirimAntre() {
+    if (kirimSedang) return;
+    var antre = ambilAntre();
+    updateStatusSinkron();
+    if (!antre.length) return;
+    if (!bacaToken()) return;
+    kirimSedang = true;
+    var item = antre[0];
+    api(item.path, {method: "POST", body: JSON.stringify(item.isi)})
+      .then(function (r) {
+        if (r.ok) { simpanAntre(ambilAntre().slice(1)); }
+        else if (r.status >= 400 && r.status < 500 && r.status !== 409 && r.status !== 429) {
+          simpanAntre(ambilAntre().slice(1)); // ditolak permanen
+        }
+      })
+      .catch(function () { /* offline: tetap di antrean */ })
+      .finally(function () {
+        kirimSedang = false;
+        updateStatusSinkron();
+        if (ambilAntre().length) setTimeout(kirimAntre, 15000);
+      });
+  }
+  function tunda(path, isi) {
+    var antre = ambilAntre();
+    antre.push({path: path, isi: isi});
+    simpanAntre(antre);
+    kirimAntre();
+  }
+  window.addEventListener("online", kirimAntre);
+
+  function updateStatusSinkron() {
+    var n = ambilAntre().length;
+    var el = $("status-sinkron");
+    if (!el) return;
+    if (n > 0) {
+      el.textContent = "Offline / menunggu sinkron: " + n + " perubahan antre di perangkat ini.";
+    } else {
+      el.textContent = "Tersinkron ke server LMS (" + (server || "proxy aplikasi") + ").";
+    }
+  }
+
+  // ---- Jembatan postMessage dari iframe game (same-origin) ----
+  window.addEventListener("message", function (e) {
+    if (e.origin !== window.location.origin) return;
+    var d = e.data;
+    if (!d || typeof d !== "object") return;
+    if (d.tipe === "misi-selesai" || d.tipe === "progres-game" || d.tipe === "misi") {
+      var slug = d.misi || d.slug;
+      if (typeof slug === "string" && typeof d.event_id === "string") {
+        tunda("/api/progres-game", {misi: slug, event_id: d.event_id});
+      }
+    } else if (d.tipe === "ringkasan-ekonomi") {
+      if (typeof d.event_id !== "string") return;
+      var isi = {
+        event_id: d.event_id,
+        koin: Math.trunc(Number(d.koin)) || 0,
+        nilai_usaha: Math.trunc(Number(d.nilai_usaha)) || 0,
+        misi_harian_selesai: Math.trunc(Number(d.misi_harian_selesai)) || 0
+      };
+      if (Array.isArray(d.inventaris) && d.inventaris.length === 5) {
+        isi.inventaris = d.inventaris.map(function (x) { return Math.trunc(Number(x)) || 0; });
+      }
+      tunda("/api/ringkasan-ekonomi", isi);
+      if (isi.koin >= 0) $("koin").textContent = isi.koin.toLocaleString("id-ID");
+    } else if (d.tipe === "avatar-berubah") {
+      if (typeof d.avatar === "string" && d.avatar.length <= 64) {
+        tunda("/api/avatar", {avatar: d.avatar});
+      }
+    }
+  });
+
+  // ---- Render dasbor ----
+  function renderDasbor(j) {
+    pengguna = j.pengguna;
+    try { localStorage.setItem("ew-pengguna-terakhir", String(pengguna.id)); } catch (e) {}
+    // Mode game memakai avatar + status misi dari server (sumber
+    // kebenaran yang sama dengan website).
+    window.__ewAvatar = j.pengguna.avatar || "hijau-tidak-ada-tidak-ada";
+    var selesai = ["0", "0", "0"];
+    (j.misi_selesai || []).forEach(function (slug) {
+      for (var i = 0; i < MISI.length; i++) {
+        if (MISI[i].slug === slug) selesai[i] = "1";
+      }
+    });
+    if (selesai[2] === "1") { selesai[1] = "1"; }
+    if (selesai[1] === "1") { selesai[0] = "1"; }
+    window.__ewSelesai = selesai.join("");
+    $("nama-akun").textContent = j.pengguna.nama;
+    $("email-akun").textContent = j.pengguna.email + " · avatar: " + j.pengguna.avatar;
+    var koin = j.ekonomi ? j.ekonomi.koin : 0;
+    $("koin").textContent = koin.toLocaleString("id-ID");
+    var badges = j.badges || [];
+    $("jumlah-badge").textContent = badges.length + " lencana";
+    var selesai = j.misi_selesai || [];
+    $("daftar-misi").textContent = selesai.length ? selesai.join(", ") : "belum ada";
+    var kotak = $("daftar-badge");
+    kotak.innerHTML = "";
+    badges.forEach(function (b) {
+      var a = document.createElement("article");
+      a.className = "kartu";
+      a.innerHTML = '<span class="badge">LENCANA</span><h3></h3><p class="kecil"></p>';
+      a.querySelector("h3").textContent = b.judul;
+      a.querySelector("p").textContent = b.ruangan + " — hadiah " + b.hadiah + " EW Coin";
+      kotak.appendChild(a);
+    });
+    // Tombol misi: prasyarat urut, sama dengan aturan server.
+    var kotakPil = $("pil-misi");
+    kotakPil.innerHTML = "";
+    MISI.forEach(function (m, i) {
+      var sudah = selesai.indexOf(m.slug) >= 0;
+      var prasyaratOk = i === 0 || selesai.indexOf(MISI[i - 1].slug) >= 0 || sudah;
+      var tombol = document.createElement("button");
+      tombol.className = "pil";
+      tombol.type = "button";
+      tombol.textContent = sudah ? m.nama + " ✓" : m.nama;
+      tombol.disabled = sudah || !prasyaratOk;
+      tombol.addEventListener("click", function () { bukaGame(m.slug); });
+      kotakPil.appendChild(tombol);
+    });
+    updateStatusSinkron();
+  }
+
+  function muatDasbor() {
+    bersih();
+    tampilkan("sukses", "Menyinkronkan dasbor…");
+    return api("/api/dasbor")
+      .then(function (r) {
+        if (r.status === 401) {
+          token = null; keMasuk(); galat("Sesi berakhir. Masuk lagi."); return null;
+        }
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j) return;
+        renderDasbor(j);
+        sembunyikan("sukses");
+        kirimAntre();
+      })
+      .catch(function (e) {
+        galat("Dasbor tidak terjangkau (" + String(e.message || e) +
+          "). Periksa alamat server; progres lokal tetap aman dan akan disinkronkan.");
+        updateStatusSinkron();
+      });
+  }
+
+  // ---- Buka / tutup game ----
+  function bukaGame(slugMisi) {
+    if (!pengguna) return;
+    var selesai = "";
+    // ?selesai diisi ulang oleh renderDasbor? Simpan dari dasbor terakhir.
+    selesai = window.__ewSelesai || "000";
+    var avatar = window.__ewAvatar || "hijau-tidak-ada-tidak-ada";
+    var q = "avatar=" + encodeURIComponent(avatar) +
+      "&selesai=" + selesai +
+      "&pengguna=u" + pengguna.id;
+    if (!PROXY && server) { q += "&api=" + encodeURIComponent(server); }
+    if (slugMisi) { q = "misi=" + slugMisi + "&" + q; }
+    $("bingkai-game").src = "game/index.html?" + q;
+    $("tampilan-game").classList.remove("tersembunyi");
+    $("tampilan-game").scrollIntoView({behavior: "smooth"});
+  }
+
+  // ---- Alur masuk ----
+  function keMasuk() {
+    $("tampilan-dasbor").classList.add("tersembunyi");
+    $("tampilan-masuk").classList.remove("tersembunyi");
+  }
+  function keDasbor() {
+    $("tampilan-masuk").classList.add("tersembunyi");
+    $("tampilan-dasbor").classList.remove("tersembunyi");
+    $("tampilan-game").classList.add("tersembunyi");
+    $("bingkai-game").src = "about:blank";
+  }
+
+  $("tombol-masuk").addEventListener("click", function () {
+    bersih();
+    server = $("server").value.trim().replace(/\/+$/, "");
+    if (!/^https?:\/\/.+/.test(server)) {
+      galat("Alamat server belum benar (contoh: http://192.168.1.5:3100)."); return;
+    }
+    simpanServer(server);
+    var email = $("email").value.trim();
+    var sandi = $("kata-sandi").value;
+    if (!email || !sandi) { galat("Email dan kata sandi wajib diisi."); return; }
+    $("tombol-masuk").disabled = true;
+    $("tombol-masuk").textContent = "MENGHUBUNGI SERVER…";
+    api("/api/masuk", {method: "POST", body: JSON.stringify({email: email, kata_sandi: sandi})})
+      .then(function (r) { return r.json().then(function (j) { return {status: r.status, j: j}; }); })
+      .then(function (h) {
+        if (!h.j.ok || !h.j.token) {
+          throw new Error(h.j.pesan || ("HTTP " + h.status));
+        }
+        token = h.j.token;
+        pengguna = h.j.pengguna;
+        try {
+          localStorage.setItem(kunciToken(pengguna.id), token);
+          localStorage.setItem("ew-pengguna-terakhir", String(pengguna.id));
+        } catch (e) {}
+        keDasbor();
+        return muatDasbor();
+      })
+      .catch(function (e) {
+        galat("Masuk gagal: " + String(e.message || e) +
+          " — periksa alamat server dan koneksi Wi-Fi.");
+      })
+      .finally(function () {
+        $("tombol-masuk").disabled = false;
+        $("tombol-masuk").textContent = "MASUK";
+      });
+  });
+
+  $("tombol-muat").addEventListener("click", muatDasbor);
+  $("tombol-keluar").addEventListener("click", function () {
+    if (pengguna) { try { localStorage.removeItem(kunciToken(pengguna.id)); } catch (e) {} }
+    token = null; pengguna = null;
+    keMasuk();
+  });
+  $("tombol-main").addEventListener("click", function () { bukaGame(null); });
+  $("tombol-dasbor").addEventListener("click", function () {
+    $("tampilan-game").classList.add("tersembunyi");
+    $("bingkai-game").src = "about:blank";
+    muatDasbor();
+  });
+
+  // ---- Boot: server tersimpan + sesi masih hidup? ----
+  (function boot() {
+    server = bacaServer();
+    $("server").value = server;
+    if (window.EWApp && window.EWApp.getServer) {
+      try {
+        var s = window.EWApp.getServer();
+        if (s) { server = s.replace(/\/+$/, ""); $("server").value = server; }
+      } catch (e) {}
+    } else if (window.EWApp === undefined && !PROXY) {
+      // Harness desktop: baca ?server= untuk memudahkan uji.
+      var qs = new URLSearchParams(window.location.search);
+      if (qs.get("server")) {
+        server = qs.get("server").replace(/\/+$/, "");
+        $("server").value = server;
+        simpanServer(server);
+      }
+    }
+    // Pulihkan sesi: token tersimpan untuk pengguna terakhir.
+    var idTersimpan = null;
+    try { idTersimpan = localStorage.getItem("ew-pengguna-terakhir"); } catch (e) {}
+    if (idTersimpan && localStorage.getItem(kunciToken(idTersimpan))) {
+      pengguna = {id: idTersimpan};
+      token = localStorage.getItem(kunciToken(idTersimpan));
+      keDasbor();
+      muatDasbor().then(function () {
+        // Setelah dasbor, simpan id utk render avatar/selesai.
+      });
+    }
+    kirimAntre();
+  })();
+})();
 </script>
 </body>
 </html>

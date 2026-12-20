@@ -1,5 +1,11 @@
-LMS MULAI USAHA SAMARINDA — PAKET WEBSITE (WINDOWS)
-====================================================
+LMS MULAI USAHA SAMARINDA — PAKET WEBSITE (WINDOWS) v0.14.0
+============================================================
+
+SATU SISTEM (v0.14.0 = unifikasi LMS + Entrepreneur World)
+Server ini adalah SATU-satunya sumber kebenaran untuk akun, materi,
+kuis, sertifikat, misi game, EW Coin, inventaris, avatar, lencana, dan
+peringkat. Website (browser), APK Android, dan EXE Windows memakai
+server ini + akun yang sama — tanpa progres demo terpisah.
 
 ISI PAKET
 - lms-server.exe  : server LMS (Axum + SQLite, jalan lokal di PC ini)
@@ -14,11 +20,18 @@ CARA MENJALANKAN
    Server membaca folder static/ relatif dari folder kerja, jadi
    jalankan dari folder hasil ekstrak.
 3. Buka browser:  http://127.0.0.1:3100
-4. Login memakai akun demo di bawah.
+4. Login memakai akun demo di bawah (akun yang sama dipakai APK/EXE).
 
 AKUN DEMO (seed otomatis di mode non-produksi)
 - Siswa : siswa@mulaiusaha.id / siswa123
 - Admin : admin@mulaiusaha.id / admin123
+
+MENYAMBUNG APK / EXE KE SERVER INI
+- APK (shell): buka aplikasi -> login LMS; server default
+  http://10.0.2.2:3100 (emulator) — ganti bila perlu.
+- EXE: di layar masuk isi alamat server http://<ip-pc-ini>:3100
+  (buka firewall port 3100 bila dari PC lain; default hanya
+  loopback 127.0.0.1 — untuk uji lintas mesin pakai LMS_BIND).
 
 ENV OPSIONAL (bila perlu, lewat cmd: set PORT=3200 lalu jalankan)
 - PORT         : port HTTP (default 3100)
@@ -28,13 +41,15 @@ ENV OPSIONAL (bila perlu, lewat cmd: set PORT=3200 lalu jalankan)
 - LMS_SEED_DEMO: 1 = paksa buat akun demo
 
 DATA (jadi milik Anda, jangan dibagikan)
-- lms.db  : basis data akun/materi/kuis/sertifikat
+- lms.db  : basis data akun/materi/kuis/sertifikat/misi/koin/inventaris
 - data/   : unggahan materi (PDF/video lokal)
 
-CHECKLIST UJI SINGKAT
+CHECKLIST BUKTI UNIFIKASI (satu akun lintas perangkat)
 [ ] http://127.0.0.1:3100/healthz menjawab ok
-[ ] Login siswa -> dashboard tampil
-[ ] Buka Praktik Simulasi -> game render di iframe (bukan kosong)
-[ ] Gerak/lompat di game
-[ ] Progres misi tersimpan -> dashboard/koin/lencana berubah
-[ ] Reload halaman -> progres tetap
+[ ] Login siswa -> dashboard tampil (nama, koin, lencana, inventaris)
+[ ] Praktik Simulasi -> game render di iframe (bukan kosong)
+[ ] Selesaikan misi di game website -> dashboard/koin/lencana berubah
+[ ] Login akun sama di EXE (layar masuk LMS) -> dasbor = dashboard web
+[ ] Selesaikan misi di EXE -> reload website -> lencana/koin berubah
+[ ] Ganti avatar di website -> EXE memakai avatar yang sama
+[ ] Reload halaman -> progres tetap (satu database, bukan localStorage)

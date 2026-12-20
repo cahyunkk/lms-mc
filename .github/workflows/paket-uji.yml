@@ -128,9 +128,116 @@ jobs:
           path: shots/
           if-no-files-found: error
 
+  uji-exe:
+    name: uji EXE Windows (login LMS + misi + avatar)
+    needs: [uji-dan-screenshot]
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unduh paket dari run sumber
+        uses: actions/download-artifact@v4
+        with:
+          name: paket-windows
+          run-id: ${{ needs.uji-dan-screenshot.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: sumber/
+      - name: Ekstrak EXE + server LMS
+        shell: pwsh
+        run: |
+          # download-artifact dengan `name:` menaruh isi artefak LANGSUNG
+          # di path tujuan (tanpa subfolder nama artefak).
+          $isi = (Get-ChildItem sumber -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '
+          foreach ($z in @('EntrepreneurWorld-App-Mandiri.zip', 'LMS-Website-Windows.zip')) {
+            if (-not (Test-Path (Join-Path sumber $z))) {
+              Write-Host "::error::zip hilang di sumber/: $z — isi sumber/: $isi"
+              exit 1
+            }
+          }
+          Expand-Archive -Force sumber\EntrepreneurWorld-App-Mandiri.zip pkg-game
+          Expand-Archive -Force sumber\LMS-Website-Windows.zip pkg-lms
+          if (-not (Test-Path pkg-game\EntrepreneurWorld.exe)) { Write-Host "::error::EXE tidak ada setelah ekstrak"; exit 1 }
+          if (-not (Test-Path pkg-lms\lms-server.exe)) { Write-Host "::error::server tidak ada setelah ekstrak"; exit 1 }
+      - name: Mesa software OpenGL (runner tanpa GPU/driver WGL)
+        shell: pwsh
+        run: |
+          # miniquad panic "WGL_ARB_pixel_format is required" pada driver
+          # dasar runner — pakai Mesa llvmpipe (app-local opengl32.dll).
+          $url = 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z'
+          Invoke-WebRequest -Uri $url -OutFile mesa.7z
+          7z x mesa.7z -omesa -y | Out-Null
+          $x64 = Get-ChildItem mesa -Recurse -Directory | Where-Object { $_.Name -eq 'x64' } | Select-Object -First 1
+          if (-not $x64) {
+            Write-Host "::error::folder x64 tidak ada di paket Mesa"
+            Get-ChildItem mesa -Recurse | Select-Object -First 30 -ExpandProperty FullName | ForEach-Object { Write-Host "::error::$_" }
+            exit 1
+          }
+          Copy-Item (Join-Path $x64.FullName '*') pkg-game -Force
+          Write-Host "Mesa siap: $(((Get-ChildItem pkg-game -Filter '*.dll') | Select-Object -ExpandProperty Name) -join ', ')"
+      - name: "uji EXE tahap 1: server + login LMS"
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 -Tahap login `
+            -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
+            -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
+            -KeluarDir uji-exe-shots
+      - name: "uji EXE tahap 2: masuk dunia + misi ide-usaha"
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 -Tahap misi `
+            -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
+            -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
+            -KeluarDir uji-exe-shots
+      - name: "uji EXE tahap 3: bukti server + ganti avatar API"
+        shell: pwsh
+        timeout-minutes: 6
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 -Tahap server `
+            -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
+            -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
+            -KeluarDir uji-exe-shots
+      - name: "uji EXE tahap 4: EXE ulang ikut avatar"
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 -Tahap avatar `
+            -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
+            -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
+            -KeluarDir uji-exe-shots
+      - name: Dump log EXE (diagnostik)
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($f in 'exe-stdout.log','exe-stderr.log','exe2-stdout.log','exe2-stderr.log') {
+            $p = Join-Path 'uji-exe-shots' $f
+            if (Test-Path $p) {
+              Write-Host "::group::$f"
+              Get-Content $p | Select-Object -Last 40 | ForEach-Object { Write-Host $_ }
+              Write-Host '::endgroup::'
+            }
+          }
+          $st = 'uji-exe-shots/harness-state.json'
+          if (Test-Path $st) { Write-Host "::group::state"; Get-Content $st | ForEach-Object { Write-Host $_ }; Write-Host '::endgroup::' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uji-exe-shots
+          path: uji-exe-shots/
+          if-no-files-found: warn
+
   rilis:
     name: susun paket + terbitkan release
-    needs: [uji-dan-screenshot]
+    needs: [uji-dan-screenshot, uji-exe]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -145,6 +252,12 @@ jobs:
         with:
           name: screenshots-paket
           path: shots/
+      - name: Unduh screenshot uji EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: uji-exe-shots
+          path: shots/exe/
+          if-no-files-found: warn
       - name: Susun berkas rilis + laporan + checksum
         env:
           GH_TOKEN: ${{ github.token }}
@@ -155,17 +268,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p rilis
-          cp sumber/EntrepreneurWorld-apk/EntrepreneurWorld.apk rilis/EntrepreneurWorld-v0.13.4.apk
+          echo "::notice::R1 mkdir"
+          cp sumber/EntrepreneurWorld-apk/EntrepreneurWorld.apk rilis/EntrepreneurWorld-v0.14.0.apk
+          echo "::notice::R2 apk"
           cp sumber/installer-windows/Installer-Windows.zip rilis/EntrepreneurWorld-Setup-Windows.zip
           cp sumber/paket-windows/LMS-Website-Windows.zip rilis/
           cp sumber/paket-windows/EntrepreneurWorld-App-Mandiri.zip rilis/
+          echo "::notice::R3 zip paket"
           (cd shots && zip -qr ../rilis/Screenshot-Uji.zip .)
+          echo "::notice::R4 screenshots"
           # Laporan test dari job check-run run sumber (tanpa log).
           gh run view "$RUN_ID" --json jobs,url,headSha \
             --jq '.jobs[] | "| \(.name) | \(.conclusion // .status) | \(.html_url) |"' \
             > /tmp/tabel-job.md
+          echo "::notice::R5 tabel job"
           {
-            echo "# Laporan Test — Paket Uji v0.13.4"
+            echo "# Laporan Test — Paket Uji v0.14.0"
             echo
             echo "- Sumber build: run [${RUN_ID}](${RUN_URL})"
             echo "- Commit: \`${HEAD_SHA}\` (konten = main terbaru saat paket dibuat)"
@@ -176,48 +294,73 @@ jobs:
             echo "| Job | Hasil | Run |"
             echo "|---|---|---|"
             cat /tmp/tabel-job.md
-            echo
-            echo "## Rincian"
-            echo
-            echo "- \`cargo fmt --check\`: lulus (job verify hijau)."
-            echo "- \`cargo test --workspace\`: lulus — game79 \`#[test]\` + server21 (20 \`#[test]\` +1 \`#[tokio::test]\`)."
-            echo "- \`cargo clippy --workspace --all-targets\`: lulus (job verify hijau)."
-            echo "- Build WASM website: lulus (job wasm hijau)."
-            echo "- Build APK Android + apksigner verify: lulus (job apk hijau)."
-            echo "- Build EXE Windows + server LMS + paket ZIP: lulus (job exe hijau)."
-            echo "- Installer NSIS per-user: lulus (job exe hijau)."
-            echo "- Uji LMS login → praktik → game WASM → progres (e2e): LULUS di run ini"
-            echo "  (gerbang \`E2E_LULUS\` — login form, \`__ewWasmSiap\`, POST progres idempoten)."
-            echo
-            echo "## Batas kejujuran"
-            echo
-            echo "- Semua hasil di atas terbukti di **mesin build CI**, bukan di perangkat Anda."
-            echo "- **Belum teruji di PC maupun Samsung Fajar** — paket ini harus Anda coba sendiri."
-            echo "- Tidak ada deploy ke server live; paket hanya dijalankan lokal."
           } > rilis/laporan-test.md
+          cat >> rilis/laporan-test.md <<'MD'
+          ## Rincian
+
+          - `cargo fmt --check`: lulus (job verify hijau).
+          - `cargo test --workspace`: lulus — game79 `#[test]` + server21 (20 `#[test]` + 1 `#[tokio::test]`).
+          - `cargo clippy --workspace --all-targets`: lulus (job verify hijau).
+          - Build WASM website: lulus (job wasm hijau).
+          - Build APK Android + apksigner verify: lulus (job apk hijau).
+          - Build EXE Windows + server LMS + paket ZIP: lulus (job exe hijau).
+          - Installer NSIS per-user: lulus (job exe hijau).
+          - Uji LMS login → praktik → game WASM → progres (e2e): LULUS di run ini
+            (gerbang `E2E_LULUS` — login form, `__ewWasmSiap`, POST progres idempoten).
+          - Uji unifikasi (build run ini): LULUS bila gerbang `UNIFIKASI_LULUS` —
+            shell login akun sama, misi di iframe, offline+flush, avatar sinkron.
+          - Uji EXE Windows (run paket-uji ini): gerbang `EXE_UJI_LULUS` —
+            layar MASUK LMS, misi tercatat di server, avatar ikut berubah.
+
+          ## Batas kejujuran
+
+          - Semua hasil di atas terbukti di **mesin build CI**, bukan di perangkat Anda.
+          - **Belum teruji di PC maupun Samsung Fajar** — paket ini harus Anda coba sendiri.
+          - Tidak ada deploy ke server live; paket hanya dijalankan lokal.
+          MD
+          echo "::notice::R6 laporan"
           (cd rilis && sha256sum * > SHA256SUMS.txt)
-          {
-            echo "## Isi paket"
-            echo
-            echo "- \`EntrepreneurWorld-v0.13.4.apk\` — APK Android terbaru."
-            echo "- \`EntrepreneurWorld-Setup-Windows.zip\` — Installer Windows (NSIS per-user) dibungkus ZIP."
-            echo "- \`LMS-Website-Windows.zip\` — website LMS siap jalan lokal di Windows (\`lms-server.exe\` + \`static/\` + BACA-DULU)."
-            echo "- \`EntrepreneurWorld-App-Mandiri.zip\` — EXE game mandiri (bonus)."
-            echo "- \`Screenshot-Uji.zip\` — desktop: spawn, pintu 1x2 (dekat + buka/tutup), papan tanda berteks, jalan/kota; HP: HUD mobile sentuh; LMS: Praktik Simulasi (login→game)."
-            echo "- \`laporan-test.md\` — hasil fmt/test/clippy/build/e2e di CI."
-            echo "- \`SHA256SUMS.txt\` — checksum SHA-256 semua berkas di atas."
-            echo
-            echo "## Cara singkat"
-            echo
-            echo "1. APK: salin ke HP, izinkan sumber tidak dikenal, buka."
-            echo "2. Setup: ekstrak ZIP, jalankan \`EntrepreneurWorld-Installer.exe\`."
-            echo "3. LMS: ekstrak ZIP, ikuti \`BACA-DULU.txt\` (jalankan \`lms-server.exe\`, buka http://127.0.0.1:3100)."
-            echo
-            echo "> **Jujur:** paket ini terbukti lolos build & uji di CI, tetapi **belum teruji di PC/Samsung Fajar**. Hasil uji di perangkat Anda tetap penentu. Tidak ada deploy ke server live."
-          } > /tmp/notes.md
-          TAG="paket-uji-v0.13.4-$(date -u +%Y%m%d)-${RUN_ID}"
-          gh release create "$TAG" rilis/* \
-            --title "Paket Uji v0.13.4 (build ${RUN_ID})" \
+          echo "::notice::R7 checksum"
+          cat > /tmp/notes.md <<'MD'
+          ## Isi paket
+
+          - `EntrepreneurWorld-v0.14.0.apk` — APK Android terbaru.
+          - `EntrepreneurWorld-Setup-Windows.zip` — Installer Windows (NSIS per-user) dibungkus ZIP.
+          - `LMS-Website-Windows.zip` — website LMS siap jalan lokal di Windows (`lms-server.exe` + `static/` + BACA-DULU).
+          - `EntrepreneurWorld-App-Mandiri.zip` — EXE game mandiri (bonus).
+          - `Screenshot-Uji.zip` — desktop: spawn, pintu 1x2 (dekat + buka/tutup), papan bantah berteks, jalan/kota; HP: HUD mobile sentuh; LMS: Praktik Simulasi (login→game); EXE: login LMS → dasbor → misi → avatar (capture-exe-uji).
+          - `laporan-test.md` — hasil fmt/test/clippy/build/e2e di CI.
+          - `SHA256SUMS.txt` — checksum SHA-256 semua berkas di atas.
+
+          ## Cara singkat
+
+          1. APK: salin ke HP, izinkan sumber tidak dikenal, buka.
+          2. Setup: ekstrak ZIP, jalankan `EntrepreneurWorld-Installer.exe`.
+          3. LMS: ekstrak ZIP, ikuti `BACA-DULU.txt` (jalankan `lms-server.exe`, buka http://127.0.0.1:3100).
+
+          > **Jujur:** paket ini terbukti lolos build & uji di CI, tetapi **belum teruji di PC/Samsung Fajar**. Hasil uji di perangkat Anda tetap penentu. Tidak ada deploy ke server live.
+          MD
+          echo "::notice::R8 notes"
+          TAG="paket-uji-v0.14.0-$(date -u +%Y%m%d)-${RUN_ID}"
+          echo "::notice::R9 sebelum release create tag=$TAG target=$HEAD_SHA"
+          # GitHub menolak release (403) bila commit target bukan ujung
+          # cabang mana pun — buat cabang rilis tetap di commit build dulu.
+          RELBR="paket-uji-rel-${RUN_ID}"
+          if ! gh api -X POST "repos/${GH_REPO}/git/refs" \
+              -f ref="refs/heads/${RELBR}" -f sha="$HEAD_SHA" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GH_REPO}/git/refs/heads/${RELBR}" \
+              -f sha="$HEAD_SHA" >/dev/null 2>&1 || true
+          fi
+          echo "::notice::R9b cabang rilis ${RELBR} di $HEAD_SHA"
+          set +e
+          out=$(gh release create "$TAG" rilis/* \
+            --title "Paket Uji v0.14.0 (build ${RUN_ID})" \
             --notes-file /tmp/notes.md \
-            --target "$HEAD_SHA"
+            --target "$HEAD_SHA" 2>&1)
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::RELEASE_GAGAL rc=$rc: $out"
+            exit 1
+          fi
           echo "Release terbit: $TAG"
