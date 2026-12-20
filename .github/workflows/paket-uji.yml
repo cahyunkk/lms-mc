@@ -174,21 +174,60 @@ jobs:
           }
           Copy-Item (Join-Path $x64.FullName '*') pkg-game -Force
           Write-Host "Mesa siap: $(((Get-ChildItem pkg-game -Filter '*.dll') | Select-Object -ExpandProperty Name) -join ', ')"
-      - name: "uji EXE: masuk LMS -> misi -> server -> avatar"
+      - name: "uji EXE tahap 1: server + login LMS"
         shell: pwsh
+        timeout-minutes: 8
         env:
           GALLIUM_DRIVER: llvmpipe
         run: |
-          $ErrorActionPreference = 'Continue'
-          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 `
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 -Tahap login `
             -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
             -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
-            -KeluarDir uji-exe-shots 2>&1 | Tee-Object -FilePath exe-uji.log
-          $st = $LASTEXITCODE
-          if ($st -ne 0) {
-            Get-Content exe-uji.log -Tail 60 | ForEach-Object { Write-Host "::error::$_" }
-            exit $st
+            -KeluarDir uji-exe-shots
+      - name: "uji EXE tahap 2: masuk dunia + misi ide-usaha"
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 -Tahap misi `
+            -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
+            -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
+            -KeluarDir uji-exe-shots
+      - name: "uji EXE tahap 3: bukti server + ganti avatar API"
+        shell: pwsh
+        timeout-minutes: 6
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 -Tahap server `
+            -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
+            -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
+            -KeluarDir uji-exe-shots
+      - name: "uji EXE tahap 4: EXE ulang ikut avatar"
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 -Tahap avatar `
+            -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
+            -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
+            -KeluarDir uji-exe-shots
+      - name: Dump log EXE (diagnostik)
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($f in 'exe-stdout.log','exe-stderr.log','exe2-stdout.log','exe2-stderr.log') {
+            $p = Join-Path 'uji-exe-shots' $f
+            if (Test-Path $p) {
+              Write-Host "::group::$f"
+              Get-Content $p | Select-Object -Last 40 | ForEach-Object { Write-Host $_ }
+              Write-Host '::endgroup::'
+            }
           }
+          $st = 'uji-exe-shots/harness-state.json'
+          if (Test-Path $st) { Write-Host "::group::state"; Get-Content $st | ForEach-Object { Write-Host $_ }; Write-Host '::endgroup::' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
