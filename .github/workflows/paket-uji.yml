@@ -152,10 +152,16 @@ jobs:
       - name: "uji EXE: masuk LMS -> misi -> server -> avatar"
         shell: pwsh
         run: |
-          powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 `
+          $ErrorActionPreference = 'Continue'
+          & powershell -ExecutionPolicy Bypass -File tools\capture-exe-uji.ps1 `
             -Exe pkg-game\EntrepreneurWorld.exe -Kerja pkg-game `
             -ServerExe pkg-lms\lms-server.exe -LmsRoot pkg-lms `
-            -KeluarDir uji-exe-shots
+            -KeluarDir uji-exe-shots 2>&1 | Tee-Object -FilePath exe-uji.log
+          $st = $LASTEXITCODE
+          if ($st -ne 0) {
+            Get-Content exe-uji.log -Tail 60 | ForEach-Object { Write-Host "::error::$_" }
+            exit $st
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
