@@ -1,0 +1,10 @@
+[package]
+name = "entrepreneur-world"
+version = "0.13.4"
+edition = "2021"
+
+[dependencies]
+macroquad = "0.4"
+# Inflate entri jar/zip untuk importer asset lokal milik pengguna
+# (sudah ada di pohon dependensi macroquad/image; tanpa crate baru).
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }

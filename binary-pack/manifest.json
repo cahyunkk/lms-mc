@@ -1,0 +1,9 @@
+{
+  "archive": "binary-pack.tar.gz",
+  "archive_bytes": 4747107,
+  "archive_sha256": "c04ea6da9c761e2766b50eca8fa27be6f922bd2d470619cd31017119a4bed94b",
+  "uncompressed_tar_bytes": 4915200,
+  "binary_files": 145,
+  "binary_bytes": 4799855,
+  "parts": 9
+}

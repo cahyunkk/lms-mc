@@ -1,0 +1,166 @@
+{
+  "format": "skin-64x64-modern-base-overlay",
+  "count": 16,
+  "skins": [
+    {
+      "file": "avatar-pria.png",
+      "name": "Avatar Pria",
+      "role": "Avatar default pria",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "7de9e1b9f20cf31c30f6be1223962455cf2a10e0749de18ce462e5a1fe798db0"
+    },
+    {
+      "file": "avatar-wanita.png",
+      "name": "Avatar Wanita",
+      "role": "Avatar default wanita",
+      "model": "slim",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "887114f6eb7dd3c659561c069fdc485c63c8bc1812a0b455d32a98508e5ce3e7"
+    },
+    {
+      "file": "pedagang-galeri.png",
+      "name": "Pedagang Galeri",
+      "role": "Pedagang galeri (kerudung)",
+      "model": "slim",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "33d506e71b07728c6fe9228d7ba98ac16116f6e2f6aa1582dd711a57e3ed1b8f"
+    },
+    {
+      "file": "bankir-kios-modal.png",
+      "name": "Bankir Kios Modal",
+      "role": "Bankir / kios modal",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "c5aa5c02bdcb880c311514360c1d1ed7e3c7fe4076e5f951061ec2a646c8f9fa"
+    },
+    {
+      "file": "panitia-arena.png",
+      "name": "Panitia Arena",
+      "role": "Panitia arena",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "34e7aab5ce7018d8926e827bf81d8f3998e9bce5ca5007c199bd767161285ab4"
+    },
+    {
+      "file": "kurir.png",
+      "name": "Kurir",
+      "role": "Kurir paket",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "992d8460b953f5fc024e0de43426586f2a9658ee7a74238ac6f81564da5e5cf1"
+    },
+    {
+      "file": "desainer.png",
+      "name": "Desainer",
+      "role": "Desainer produk",
+      "model": "slim",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "9e625ce38090ebf04393f5cadaac1edd26229e5205928f50809a8da0fef6d8ad"
+    },
+    {
+      "file": "pengrajin-tenun.png",
+      "name": "Pengrajin Tenun",
+      "role": "Pengrajin tenun berpeci",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "4c17bcbc895d58dc69081205a8866ff8cd8be356e527666b9775f2c0eb71261b"
+    },
+    {
+      "file": "barista.png",
+      "name": "Barista",
+      "role": "Barista kedai kopi",
+      "model": "slim",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "579845801e54cb9cd86f1926c3e0ae0f31ecae682166fd69426cafd37a833498"
+    },
+    {
+      "file": "penjaga-dermaga.png",
+      "name": "Penjaga Dermaga",
+      "role": "Penjaga dermaga",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "94d10b913235b0108366850a218b8736579411918f3bf9225899aae77a9ab4da"
+    },
+    {
+      "file": "guru.png",
+      "name": "Guru",
+      "role": "Guru / fasilitator kelas",
+      "model": "slim",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "fcc6bb268a46c8107981e0477f021ab42edc564db48cf55a21efa9c0760dbebb"
+    },
+    {
+      "file": "mentor.png",
+      "name": "Mentor",
+      "role": "Mentor usaha senior",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "1d4b57f271e909c6a0f49e166eff723872b4179fc326eab44627db8febe6c8ee"
+    },
+    {
+      "file": "pedagang-amplang.png",
+      "name": "Pedagang Amplang",
+      "role": "Pedagang amplang (kerudung)",
+      "model": "slim",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "d447b1b44f0e388d3b95c47e8f06e418e66a6ca53f19363d4898855c3eedd25d"
+    },
+    {
+      "file": "teknisi.png",
+      "name": "Teknisi",
+      "role": "Teknisi bengkel / peralatan",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "72b8c13e08f2bd2708c8493c00ea6d95f5926de95b85b7627d0d171617166e6f"
+    },
+    {
+      "file": "petani-logistik.png",
+      "name": "Petani Logistik",
+      "role": "Petani / logistik hasil bumi",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "d3638bcc97f84cab280cb1dbbf783abe16fe4408f610fa221fe182169f0a3bbe"
+    },
+    {
+      "file": "juru-masak.png",
+      "name": "Juru Masak",
+      "role": "Juru masak kuliner",
+      "model": "classic",
+      "size": "64x64",
+      "original": true,
+      "generator": "tools/generate_skins.py",
+      "sha256": "92804bc1381f56ec4b1de0256714c23c74e24588beb22365db9b012c93858bea"
+    }
+  ]
+}

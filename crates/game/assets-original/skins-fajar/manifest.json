@@ -1,0 +1,77 @@
+{
+  "format": "skin-64x64-modern-base-overlay",
+  "count": 10,
+  "provenance": "Disediakan Fajar 2026-12-19; hak pakai penuh untuk proyek Entrepreneur World menurut pernyataan Fajar; nama pembuat/atribusi belum diberikan.",
+  "skins": [
+    {
+      "file": "red-coat-white-hair.png",
+      "name": "Red Coat White Hair",
+      "model": "slim",
+      "size": "64x64",
+      "sha256": "abceaa3da1cfa4fbbb4e06c3de8e1a459d5ebdacd6512e28e97536d05f17498e"
+    },
+    {
+      "file": "purple-lava.png",
+      "name": "Purple Lava",
+      "model": "classic",
+      "size": "64x64",
+      "sha256": "1fa7e5975e310e7e4df358f8718e93eaba39a1fccfe5941483607d3740399f44"
+    },
+    {
+      "file": "pink-slim.png",
+      "name": "Pink Slim",
+      "model": "slim",
+      "size": "64x64",
+      "sha256": "af805dbc72a36a12da73d9f06b45d447fba52c3f12d1c09e41bb539400a4a0e8"
+    },
+    {
+      "file": "gradient-dark.png",
+      "name": "Gradient Dark",
+      "model": "slim",
+      "size": "64x64",
+      "sha256": "a2f1d6538602b9a913e7d487cda095d8e0e98ca5d2bf75a68d9360fa315d1597"
+    },
+    {
+      "file": "girl-emo.png",
+      "name": "Girl Emo",
+      "model": "classic",
+      "size": "64x64",
+      "sha256": "f8bc665e9c89437b0da59e96939c60f4afe07f16d9a71c3c95e7b3b77280f5cc"
+    },
+    {
+      "file": "girl-anime.png",
+      "name": "Girl Anime",
+      "model": "classic",
+      "size": "64x64",
+      "sha256": "cf43b9d752399f7ca69cb20dde72719c74d858fe85ee60df13a8509735609359"
+    },
+    {
+      "file": "blindfold-dress.png",
+      "name": "Blindfold Dress",
+      "model": "slim",
+      "size": "64x64",
+      "sha256": "b7f6073e496264a9ee989b3334835bf902d843a97d5bbf13188ba8f9a1b31b08"
+    },
+    {
+      "file": "black-hair-black-hoodie.png",
+      "name": "Black Hair Black Hoodie",
+      "model": "slim",
+      "size": "64x64",
+      "sha256": "77966abc62df07356493344ff23917397d4c3a3aefd45794266794dcfb9d2723"
+    },
+    {
+      "file": "black-and-white-faceless.png",
+      "name": "Black And White Faceless",
+      "model": "classic",
+      "size": "64x64",
+      "sha256": "e8fbd9904905314d118bac35e6a54fd2192c00799a639a93ee8d5d6f6c7c6256"
+    },
+    {
+      "file": "axolotl-pink.png",
+      "name": "Axolotl Pink",
+      "model": "slim",
+      "size": "64x64",
+      "sha256": "dc7adf3681ba4354f00950434af48b66a20cc0f5e18273ad8b5f8e9748eab6c1"
+    }
+  ]
+}

@@ -1,0 +1,1214 @@
+{
+  "pack": "Entrepreneur World — asset pack orisinal Milestone 9",
+  "generator": "tools/generate_assets.py (deterministik, seed per nama)",
+  "license": "Lihat ASSET_LICENSES.md — semua orisinal buatan proyek, tanpa aset Mojang/pihak ketiga.",
+  "atlas": {
+    "file": "atlas/atlas-512.png",
+    "tile_px": 64,
+    "cols": 8,
+    "rows": 8,
+    "gutter_file": "atlas/atlas-gutter-640.png",
+    "gutter_px": 8,
+    "gutter_cell_px": 80
+  },
+  "tiles": [
+    {
+      "index": 0,
+      "name": "grass_top",
+      "label": "Rumput atas",
+      "file": "tiles/00_grass_top.png"
+    },
+    {
+      "index": 1,
+      "name": "grass_side",
+      "label": "Sisi rumput/tanah",
+      "file": "tiles/01_grass_side.png"
+    },
+    {
+      "index": 2,
+      "name": "dirt",
+      "label": "Tanah",
+      "file": "tiles/02_dirt.png"
+    },
+    {
+      "index": 3,
+      "name": "stone",
+      "label": "Batu alam",
+      "file": "tiles/03_stone.png"
+    },
+    {
+      "index": 4,
+      "name": "sand",
+      "label": "Pasir",
+      "file": "tiles/04_sand.png"
+    },
+    {
+      "index": 5,
+      "name": "log_side",
+      "label": "Kulit kayu",
+      "file": "tiles/05_log_side.png"
+    },
+    {
+      "index": 6,
+      "name": "log_top",
+      "label": "Ujung kayu",
+      "file": "tiles/06_log_top.png"
+    },
+    {
+      "index": 7,
+      "name": "leaves",
+      "label": "Daun pohon",
+      "file": "tiles/07_leaves.png"
+    },
+    {
+      "index": 8,
+      "name": "planks",
+      "label": "Papan kayu",
+      "file": "tiles/08_planks.png"
+    },
+    {
+      "index": 9,
+      "name": "glass",
+      "label": "Kaca",
+      "file": "tiles/09_glass.png"
+    },
+    {
+      "index": 10,
+      "name": "brick",
+      "label": "Bata merah",
+      "file": "tiles/10_brick.png"
+    },
+    {
+      "index": 11,
+      "name": "roof_clay",
+      "label": "Genteng tanah liat",
+      "file": "tiles/11_roof_clay.png"
+    },
+    {
+      "index": 12,
+      "name": "paving",
+      "label": "Paving plaza",
+      "file": "tiles/12_paving.png"
+    },
+    {
+      "index": 13,
+      "name": "water",
+      "label": "Air sungai/kolam",
+      "file": "tiles/13_water.png"
+    },
+    {
+      "index": 14,
+      "name": "cobble",
+      "label": "Batu bulat",
+      "file": "tiles/14_cobble.png"
+    },
+    {
+      "index": 15,
+      "name": "wall_cream",
+      "label": "Dinding plester krem",
+      "file": "tiles/15_wall_cream.png"
+    },
+    {
+      "index": 16,
+      "name": "wall_plum",
+      "label": "Dinding plum motif",
+      "file": "tiles/16_wall_plum.png"
+    },
+    {
+      "index": 17,
+      "name": "wall_teal",
+      "label": "Dinding teal panel",
+      "file": "tiles/17_wall_teal.png"
+    },
+    {
+      "index": 18,
+      "name": "gold_block",
+      "label": "Blok emas/kuningan",
+      "file": "tiles/18_gold_block.png"
+    },
+    {
+      "index": 19,
+      "name": "lamp",
+      "label": "Lampu kisi kayu",
+      "file": "tiles/19_lamp.png"
+    },
+    {
+      "index": 20,
+      "name": "carpet_red",
+      "label": "Karpet merah",
+      "file": "tiles/20_carpet_red.png"
+    },
+    {
+      "index": 21,
+      "name": "carpet_plum",
+      "label": "Karpet plum",
+      "file": "tiles/21_carpet_plum.png"
+    },
+    {
+      "index": 22,
+      "name": "carpet_teal",
+      "label": "Karpet teal gelombang",
+      "file": "tiles/22_carpet_teal.png"
+    },
+    {
+      "index": 23,
+      "name": "bookshelf",
+      "label": "Rak buku",
+      "file": "tiles/23_bookshelf.png"
+    },
+    {
+      "index": 24,
+      "name": "screen",
+      "label": "Layar grafik usaha",
+      "file": "tiles/24_screen.png"
+    },
+    {
+      "index": 25,
+      "name": "plant",
+      "label": "Rumpun rumput",
+      "file": "tiles/25_plant.png"
+    },
+    {
+      "index": 26,
+      "name": "flower_red",
+      "label": "Bunga merah",
+      "file": "tiles/26_flower_red.png"
+    },
+    {
+      "index": 27,
+      "name": "flower_yellow",
+      "label": "Bunga kuning",
+      "file": "tiles/27_flower_yellow.png"
+    },
+    {
+      "index": 28,
+      "name": "snow",
+      "label": "Salju",
+      "file": "tiles/28_snow.png"
+    },
+    {
+      "index": 29,
+      "name": "snow_side",
+      "label": "Sisi salju",
+      "file": "tiles/29_snow_side.png"
+    },
+    {
+      "index": 30,
+      "name": "gravel",
+      "label": "Kerikil",
+      "file": "tiles/30_gravel.png"
+    },
+    {
+      "index": 31,
+      "name": "grass_top_b",
+      "label": "Rumput variasi B",
+      "file": "tiles/31_grass_top_b.png"
+    },
+    {
+      "index": 32,
+      "name": "grass_top_c",
+      "label": "Rumput berbunga C",
+      "file": "tiles/32_grass_top_c.png"
+    },
+    {
+      "index": 33,
+      "name": "paving_b",
+      "label": "Paving aus berlumut B",
+      "file": "tiles/33_paving_b.png"
+    },
+    {
+      "index": 34,
+      "name": "dirt_path",
+      "label": "Jalan tanah padat",
+      "file": "tiles/34_dirt_path.png"
+    },
+    {
+      "index": 35,
+      "name": "stone_bricks",
+      "label": "Bata batu",
+      "file": "tiles/35_stone_bricks.png"
+    },
+    {
+      "index": 36,
+      "name": "concrete",
+      "label": "Beton",
+      "file": "tiles/36_concrete.png"
+    },
+    {
+      "index": 37,
+      "name": "asphalt",
+      "label": "Aspal",
+      "file": "tiles/37_asphalt.png"
+    },
+    {
+      "index": 38,
+      "name": "road_line",
+      "label": "Aspal marka jalan",
+      "file": "tiles/38_road_line.png"
+    },
+    {
+      "index": 39,
+      "name": "metal_corrugated",
+      "label": "Seng gelombang",
+      "file": "tiles/39_metal_corrugated.png"
+    },
+    {
+      "index": 40,
+      "name": "awning_red",
+      "label": "Kain lapak merah-krem",
+      "file": "tiles/40_awning_red.png"
+    },
+    {
+      "index": 41,
+      "name": "awning_teal",
+      "label": "Kain lapak teal-krem",
+      "file": "tiles/41_awning_teal.png"
+    },
+    {
+      "index": 42,
+      "name": "awning_mustard",
+      "label": "Kain lapak mustard-krem",
+      "file": "tiles/42_awning_mustard.png"
+    },
+    {
+      "index": 43,
+      "name": "planks_dark",
+      "label": "Papan kayu gelap",
+      "file": "tiles/43_planks_dark.png"
+    },
+    {
+      "index": 44,
+      "name": "bamboo",
+      "label": "Bambu",
+      "file": "tiles/44_bamboo.png"
+    },
+    {
+      "index": 45,
+      "name": "terracotta_floor",
+      "label": "Lantai terakota",
+      "file": "tiles/45_terracotta_floor.png"
+    },
+    {
+      "index": 46,
+      "name": "ceramic_teal",
+      "label": "Keramik teal motif",
+      "file": "tiles/46_ceramic_teal.png"
+    },
+    {
+      "index": 47,
+      "name": "door",
+      "label": "Pintu kayu",
+      "file": "tiles/47_door.png"
+    },
+    {
+      "index": 48,
+      "name": "window",
+      "label": "Jendela kayu-kaca",
+      "file": "tiles/48_window.png"
+    },
+    {
+      "index": 49,
+      "name": "crate",
+      "label": "Peti kayu",
+      "file": "tiles/49_crate.png"
+    },
+    {
+      "index": 50,
+      "name": "barrel_side",
+      "label": "Tong sisi",
+      "file": "tiles/50_barrel_side.png"
+    },
+    {
+      "index": 51,
+      "name": "barrel_top",
+      "label": "Tong atas",
+      "file": "tiles/51_barrel_top.png"
+    },
+    {
+      "index": 52,
+      "name": "sign_blank",
+      "label": "Papan nama kosong",
+      "file": "tiles/52_sign_blank.png"
+    },
+    {
+      "index": 53,
+      "name": "banner_plum",
+      "label": "Spanduk plum",
+      "file": "tiles/53_banner_plum.png"
+    },
+    {
+      "index": 54,
+      "name": "lantern_paper",
+      "label": "Lampion kertas",
+      "file": "tiles/54_lantern_paper.png"
+    },
+    {
+      "index": 55,
+      "name": "palm_leaves",
+      "label": "Daun palem",
+      "file": "tiles/55_palm_leaves.png"
+    },
+    {
+      "index": 56,
+      "name": "sandstone",
+      "label": "Batu pasir",
+      "file": "tiles/56_sandstone.png"
+    },
+    {
+      "index": 57,
+      "name": "marble",
+      "label": "Marmer krem",
+      "file": "tiles/57_marble.png"
+    },
+    {
+      "index": 58,
+      "name": "wall_cream_trim",
+      "label": "Dinding krem lis teal",
+      "file": "tiles/58_wall_cream_trim.png"
+    },
+    {
+      "index": 59,
+      "name": "wall_sage",
+      "label": "Dinding sage",
+      "file": "tiles/59_wall_sage.png"
+    },
+    {
+      "index": 60,
+      "name": "roof_teal",
+      "label": "Genteng glasir teal",
+      "file": "tiles/60_roof_teal.png"
+    },
+    {
+      "index": 61,
+      "name": "thatch",
+      "label": "Atap rumbia",
+      "file": "tiles/61_thatch.png"
+    },
+    {
+      "index": 62,
+      "name": "overlay_moss_cracks",
+      "label": "Overlay lumut+retak (alpha)",
+      "file": "tiles/62_overlay_moss_cracks.png"
+    },
+    {
+      "index": 63,
+      "name": "grass_side_b",
+      "label": "Sisi rumput variasi B",
+      "file": "tiles/63_grass_side_b.png"
+    }
+  ],
+  "icons": [
+    "koin",
+    "tas_belanja",
+    "grafik_usaha",
+    "misi",
+    "pin_peta",
+    "kompas",
+    "ransel",
+    "rumah_toko",
+    "pengaturan",
+    "suara",
+    "kamera",
+    "lompat",
+    "interaksi",
+    "lencana",
+    "buku",
+    "palu_bangun",
+    "daun",
+    "matahari"
+  ],
+  "characters": [
+    "pedagang",
+    "desainer",
+    "mentor",
+    "bankir",
+    "petani",
+    "pengrajin"
+  ],
+  "files": [
+    {
+      "file": "tiles/00_grass_top.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 10245,
+      "sha256": "34bf67c769bf4a801d6bb5fa5d2b1b06b4c4bc0923dbd1f5b3f6a1cd123b2c91"
+    },
+    {
+      "file": "tiles/01_grass_side.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 9305,
+      "sha256": "3a59810542a69615166176847367ac29887159ea2a4541cea84a73e9b8aad402"
+    },
+    {
+      "file": "tiles/02_dirt.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 9110,
+      "sha256": "207f596da1914698ec8fd357b0697098c1edf83e68bd25ee89cb8cfd40ed69e7"
+    },
+    {
+      "file": "tiles/03_stone.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6844,
+      "sha256": "0a9b497702f023c881251b4204ab6b963b48e3e9fc4eb8652106d6be93e0431d"
+    },
+    {
+      "file": "tiles/04_sand.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 9105,
+      "sha256": "b147e4636d821788d8dbb5920e3909d8877710b978eead3d9e86525f2bade096"
+    },
+    {
+      "file": "tiles/05_log_side.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7596,
+      "sha256": "a69c1e14cb3cbe7194c8a1b0926ee64e12f1cbc0aa845c8cae2e6ee53fdf85d8"
+    },
+    {
+      "file": "tiles/06_log_top.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 10056,
+      "sha256": "66e15356747f6e7eb01b005351e25d7811bda265de606476cc19d4bababf0816"
+    },
+    {
+      "file": "tiles/07_leaves.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 10416,
+      "sha256": "1a53da3ff037d19d8bc4407c55ed2cd6488112f16e2516bd743875068b982b9a"
+    },
+    {
+      "file": "tiles/08_planks.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7830,
+      "sha256": "5589565a71614edc368c1fc9136e317b9c41d9f7caa9240b466961a5c410a1e9"
+    },
+    {
+      "file": "tiles/09_glass.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 3256,
+      "sha256": "60a437ead53794ab885cc6f76c781dcf663be36ec40defbaa728446655e9f037"
+    },
+    {
+      "file": "tiles/10_brick.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8678,
+      "sha256": "0e64e9454cfa32ce1c05b794e0f56ca943ea2e86166563bfffb0b6dfc7ed9a26"
+    },
+    {
+      "file": "tiles/11_roof_clay.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8594,
+      "sha256": "839ff40a6f1bcfc88ed5f4b58929a267a66c22853261fda4bce34405368f7dc5"
+    },
+    {
+      "file": "tiles/12_paving.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7267,
+      "sha256": "a08e987c2e2313fea05c17b637c1ceafb52ba73c536f6dbc0c2672450beeb54c"
+    },
+    {
+      "file": "tiles/13_water.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8433,
+      "sha256": "bf9becb0fbb0727514d298d4e91d29de32872730af1de71e51b432d642a9a316"
+    },
+    {
+      "file": "tiles/14_cobble.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 10210,
+      "sha256": "3ae9b71b31fa3fd2d0d7312916526a532150d9bea83885d8392d8ce86420129e"
+    },
+    {
+      "file": "tiles/15_wall_cream.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7093,
+      "sha256": "45fde8a7452c51268d1f070c87c2f3cbaf682e8e9cc7d2b19812c5a475dbfb31"
+    },
+    {
+      "file": "tiles/16_wall_plum.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8399,
+      "sha256": "f9ff5cf3de7eba18d52d6d1ebf1fe9804646b1448efd017bca6b2f3074baa13d"
+    },
+    {
+      "file": "tiles/17_wall_teal.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6557,
+      "sha256": "796c5bd78fb317ddc02fff55ce34fea16018b3030e39c401ea9a8ab28b42eeb2"
+    },
+    {
+      "file": "tiles/18_gold_block.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7337,
+      "sha256": "3b9f9c50d4be26e01ecdffc0342c25a71f53a1bada19be94a808c56078f9177a"
+    },
+    {
+      "file": "tiles/19_lamp.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7877,
+      "sha256": "74d49ec3a84c9304b85b30f2c43099a767412c93e4f7814e24b1fb6234acd465"
+    },
+    {
+      "file": "tiles/20_carpet_red.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8270,
+      "sha256": "38b8d867f8a8de5d5bd85765c33a09c6fc63f9b5ca4f6d30b1566547df9defff"
+    },
+    {
+      "file": "tiles/21_carpet_plum.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8179,
+      "sha256": "d0ebe1daa99b2e268dd0452ce160df00da7c5fa366d7f310f248078ebb137e06"
+    },
+    {
+      "file": "tiles/22_carpet_teal.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8853,
+      "sha256": "5743da04d1307d6b097ef4a9a945581c1005356dab274d1d70c3e3cb9c715b7d"
+    },
+    {
+      "file": "tiles/23_bookshelf.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 9180,
+      "sha256": "b9a73b11291cc7a70919893775cda7a18fc63a6e7a5bded4dc8ca371e8a53f88"
+    },
+    {
+      "file": "tiles/24_screen.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7626,
+      "sha256": "63a58120465984f4ad83033ea1a28c23b355eac5394f205dce17597b1a159bfb"
+    },
+    {
+      "file": "tiles/25_plant.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6394,
+      "sha256": "804a3a489d741812ac653e8c1e35946b57a0a8439cae2cca2b20c03d49335281"
+    },
+    {
+      "file": "tiles/26_flower_red.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7945,
+      "sha256": "baa4df303a31679db55ed6ce700310b6bcfe91ee2419918bc2315a1072b77f5e"
+    },
+    {
+      "file": "tiles/27_flower_yellow.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7435,
+      "sha256": "358faea37443f05fd23202a10edcef11a059a691b9a1c47cfc601c051c71f6f6"
+    },
+    {
+      "file": "tiles/28_snow.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6986,
+      "sha256": "668eff7e4f09432e47521346aaa56908991398d2b7ee5d0c794682af6cdf3665"
+    },
+    {
+      "file": "tiles/29_snow_side.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8861,
+      "sha256": "89be8dda48dbf560f21f7a00f0d9b10f57425f96ae3e12b99a7ba51602f4c1bd"
+    },
+    {
+      "file": "tiles/30_gravel.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 10714,
+      "sha256": "533ade98162e336a9ddbe1b894f076d61ed43d2f873f3031d6c130b239f8f881"
+    },
+    {
+      "file": "tiles/31_grass_top_b.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 10443,
+      "sha256": "d4cf3b837ac24de460afad6892df048d3adce038736d8894e6356a8541299067"
+    },
+    {
+      "file": "tiles/32_grass_top_c.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 10401,
+      "sha256": "06365f8be26e0982939cb9be99dfc2cf90760c80846b5ab0422e1f831d62314d"
+    },
+    {
+      "file": "tiles/33_paving_b.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8007,
+      "sha256": "f363200f89f464f1f5c4b14a0702a9ed3d69df17d43d5c28f42e8e5f66f55e97"
+    },
+    {
+      "file": "tiles/34_dirt_path.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 9534,
+      "sha256": "c9e9353f9aa780ed7109d5fa4c26ef812eac1e844784538d3688add70fc5f81f"
+    },
+    {
+      "file": "tiles/35_stone_bricks.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6035,
+      "sha256": "6785e1c560946d63ac0744248286af08f68e11610719cbf3d663568c98b3726c"
+    },
+    {
+      "file": "tiles/36_concrete.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7382,
+      "sha256": "b7a539f2c136aa48fa93b078e2b70c2e6b0225622dfc5c4f3bee268bb1532c6d"
+    },
+    {
+      "file": "tiles/37_asphalt.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8932,
+      "sha256": "aec39a74c8b683d0596eaf9958c8e6f1318314e554762f98a5b703a516d6176b"
+    },
+    {
+      "file": "tiles/38_road_line.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8826,
+      "sha256": "9513d05aed40714efbdbccf1afdf86b634dad7c99502dd326dee71c50eed8e53"
+    },
+    {
+      "file": "tiles/39_metal_corrugated.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7718,
+      "sha256": "9d21bf20bb32db9a62e509f70316c3cefc8588feeced3a37ed03a32f6777359a"
+    },
+    {
+      "file": "tiles/40_awning_red.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6520,
+      "sha256": "78c17a86659b4c4abd91b096e726f02f4fd381dae9e4cb110dc63dc8340fbbf6"
+    },
+    {
+      "file": "tiles/41_awning_teal.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6343,
+      "sha256": "48129a7b4d9212f8b40583e97cd31d039a640fcbfe7fb56c08cebfd1e546cb2f"
+    },
+    {
+      "file": "tiles/42_awning_mustard.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6419,
+      "sha256": "7859c9af7fde51855a4bc69d93461c14fb1ddae86958ed99696721056b256eac"
+    },
+    {
+      "file": "tiles/43_planks_dark.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7252,
+      "sha256": "3c44a67550337844c34f20f0602cbeb7114be4930b38c2e7c6a9d411cb67995a"
+    },
+    {
+      "file": "tiles/44_bamboo.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7860,
+      "sha256": "bfba0c66a1b461f21834a6727ebcd4943f4f318a38fae53617bdac4126e7bcc4"
+    },
+    {
+      "file": "tiles/45_terracotta_floor.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8160,
+      "sha256": "aa49d064e20c1504b4a789174c6b0849432c3fc0007c63f98460cd6fbda70ba1"
+    },
+    {
+      "file": "tiles/46_ceramic_teal.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 9909,
+      "sha256": "75f51d2d3ab82c6a5e1b83c69d88d8c00d7832d06a76f669c94e891fa5f4044b"
+    },
+    {
+      "file": "tiles/47_door.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7604,
+      "sha256": "431b9cb9b768eaf267e06fb214c4069121ee9028edf01f802de4170b64e77ae5"
+    },
+    {
+      "file": "tiles/48_window.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 4316,
+      "sha256": "6b1c010823a412a0583747e30ac7675ebcf1d2a1dca78f2c3714d8e765ecae86"
+    },
+    {
+      "file": "tiles/49_crate.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8734,
+      "sha256": "cc1b1b62e445c9887aafa7306cc4b440655d42cadafc152f3149bd1face3a30e"
+    },
+    {
+      "file": "tiles/50_barrel_side.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8146,
+      "sha256": "746a54b1b9a96c077b69ff889ebf1fcf05c0a86e14d31372d17ccfe1a4e34fff"
+    },
+    {
+      "file": "tiles/51_barrel_top.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8830,
+      "sha256": "613ffa4f7cbebf430973bcedbd1e2a999cd0e10df1f2eab820cbefc06c0f6b79"
+    },
+    {
+      "file": "tiles/52_sign_blank.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6543,
+      "sha256": "702896ef13ba363d82c62737c41e5b6f63e9a51e6a3ee60338b7f23aa01f6ac0"
+    },
+    {
+      "file": "tiles/53_banner_plum.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7572,
+      "sha256": "a57b12c4ad336d20fbb52b2216af8e661cef279b95b4c3a24d6fcab72f366b26"
+    },
+    {
+      "file": "tiles/54_lantern_paper.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8943,
+      "sha256": "1b4e162b4544588b1a3cba3d5bb4a454088834f0b7c48d79d05d36c47e5fbd1c"
+    },
+    {
+      "file": "tiles/55_palm_leaves.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 10674,
+      "sha256": "7881c10e584c07d30eca06103cb0e63829a2466b73ec580385aea0c2182abce5"
+    },
+    {
+      "file": "tiles/56_sandstone.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8381,
+      "sha256": "e5688fa41b0cca4d505ddecf50098fca0ac1f6af0d11015962c17eb39da2acce"
+    },
+    {
+      "file": "tiles/57_marble.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8860,
+      "sha256": "14376f8fa575396a670a59749415c0efe9f46c356b4348fbe02c5a51f493bf30"
+    },
+    {
+      "file": "tiles/58_wall_cream_trim.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6789,
+      "sha256": "f74a19e19808a8891f801a953c853aa9029e93775ad0fbe56909b6590739c706"
+    },
+    {
+      "file": "tiles/59_wall_sage.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 6934,
+      "sha256": "0a7a7ce71d62a82d8984ce1421e931826589cd1a8fe80bd44612a02466cd2151"
+    },
+    {
+      "file": "tiles/60_roof_teal.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 8647,
+      "sha256": "62d805890699fde8cb0a50ec11d32402ac6980f1a53185a86a550153a859e143"
+    },
+    {
+      "file": "tiles/61_thatch.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 9276,
+      "sha256": "4a80580cbe15be8429b13c3ef4046c64d71d389ff5bda9261f2d3834ab12795f"
+    },
+    {
+      "file": "tiles/62_overlay_moss_cracks.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 7828,
+      "sha256": "bdd0bc47ed83267112ffbf6d36c1c656acae627cab07a8f940ce0667c9e157e0"
+    },
+    {
+      "file": "tiles/63_grass_side_b.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 9110,
+      "sha256": "e69a0f4043bd88ecd7b1ee26b8c289517cbff717a1544bae931d264d0623761e"
+    },
+    {
+      "file": "atlas/atlas-512.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 513275,
+      "sha256": "da388f9cc4482aaa472eb3caec4b081f63186a55968605f35de170523d093283"
+    },
+    {
+      "file": "atlas/atlas-gutter-640.png",
+      "width": 640,
+      "height": 640,
+      "bytes": 542873,
+      "sha256": "cd2969a6cc0ca342cd98b72f05059e9012293da588b35123bf4994be36c96e89"
+    },
+    {
+      "file": "atlas/atlas-512-quant.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 114194,
+      "sha256": "8a9250f83cc5f7099e1949fb098e5b5f7b6fedf6cc9f8219aa64cdbdb7c511c3"
+    },
+    {
+      "file": "atlas/atlas-gutter-640-quant.png",
+      "width": 640,
+      "height": 640,
+      "bytes": 120447,
+      "sha256": "eb8072f1332c28fc7f6d82342ef1078e081c91928546bc0dd5e8fe2bbdd081e4"
+    },
+    {
+      "file": "ui/icons/koin.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 11393,
+      "sha256": "837ea58bf0fa360b194006a6f4a9a0e59cd79cdea1835149d1cf6a9a88bde4bb"
+    },
+    {
+      "file": "ui/icons/tas_belanja.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 3870,
+      "sha256": "75fa81fa50e6b3aebf1162bf3c9eb8bcc578228e67ac20b48330523bc9a0e65e"
+    },
+    {
+      "file": "ui/icons/grafik_usaha.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 8116,
+      "sha256": "d9a18f87a16a55ec73fcd78f64b59940a795214337c02d851d7c4a47272165b3"
+    },
+    {
+      "file": "ui/icons/misi.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 5560,
+      "sha256": "6851709a516cb53a79800071a513dd3c7a7b7623aa24f0cf555eb7c1581c15d5"
+    },
+    {
+      "file": "ui/icons/pin_peta.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 7878,
+      "sha256": "edb54d6892b22032d5d89824d9893b5a2020e8878eec8996dbe9f7e78523a5d7"
+    },
+    {
+      "file": "ui/icons/kompas.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 13328,
+      "sha256": "64a5f55534db5850c6cb90f93c1db94820c5607bd81e1ff96e8d8efd9b153910"
+    },
+    {
+      "file": "ui/icons/ransel.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 4739,
+      "sha256": "2f7a761fecad7b01b496ee4800f79ade7d41094b0433bafcd999921c13726f8a"
+    },
+    {
+      "file": "ui/icons/rumah_toko.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 4016,
+      "sha256": "c6cd00fc572b5ba55ed9dbc8be3d85a5dd167c4e352985534b712b410502c98a"
+    },
+    {
+      "file": "ui/icons/pengaturan.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 9055,
+      "sha256": "b7ceb924a40be1038075495842603b3343552a49824140cb02f1db36fb52b749"
+    },
+    {
+      "file": "ui/icons/suara.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 7538,
+      "sha256": "01f349e92767b8d2f80e4965214406aa5d90a9a8da8286ea63fde96fed9dfd16"
+    },
+    {
+      "file": "ui/icons/kamera.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 6111,
+      "sha256": "491e56c1db8d7e3ed84cb2e22d9338ea12718b1e8a81d42c7b2ab28382464ca8"
+    },
+    {
+      "file": "ui/icons/lompat.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 6408,
+      "sha256": "688d70c69933fb06dd75596f0386fc5a5adae1317bf0dd5549a37b5aff6d9325"
+    },
+    {
+      "file": "ui/icons/interaksi.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 4460,
+      "sha256": "dabb112f52633db55f64291664f9cb481c9ae02c3d988d42d97444ff5ecc34ef"
+    },
+    {
+      "file": "ui/icons/lencana.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 10129,
+      "sha256": "e5f2f3391173c08056b4eb50e1c0559d1590919244796335fd562d27282ae053"
+    },
+    {
+      "file": "ui/icons/buku.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 2912,
+      "sha256": "ee7f4f8d211bbaf5c84f942e3b71d12c94a86a998a9e7d19c91c8e9705508ae9"
+    },
+    {
+      "file": "ui/icons/palu_bangun.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 5528,
+      "sha256": "f47397ead17f45878818c23bc09b05c2473a96568e68ac580a86070fab8c6259"
+    },
+    {
+      "file": "ui/icons/daun.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 4396,
+      "sha256": "66002e64a04b2cd769e91a25224b7ea79339981113c02aec93b80eacfa4255c9"
+    },
+    {
+      "file": "ui/icons/matahari.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 11000,
+      "sha256": "b4f310cbe9167ad6a87a1a942aec19efd08a35983454b7f5e677756390c32e3f"
+    },
+    {
+      "file": "ui/panel-9slice.png",
+      "width": 384,
+      "height": 384,
+      "bytes": 2491,
+      "sha256": "426bd9e70b2dafda80e3cdfbd1384e3350e17a6b69318fd19f1e22e2003d3537"
+    },
+    {
+      "file": "ui/button-hijau.png",
+      "width": 384,
+      "height": 128,
+      "bytes": 1827,
+      "sha256": "f8829564893870437c68378d74a0e36e603e18f9b2bf622a9297fc0e9416055f"
+    },
+    {
+      "file": "ui/button-teal.png",
+      "width": 384,
+      "height": 128,
+      "bytes": 1811,
+      "sha256": "9308ee897e05693d7205df70b86864ff80a6a64e95efe0bd392c2296b52e4052"
+    },
+    {
+      "file": "ui/button-plum.png",
+      "width": 384,
+      "height": 128,
+      "bytes": 2033,
+      "sha256": "8d98f609720623316a17d23663ecea11c4eaed53cf78055a08907f2d29bfdb7b"
+    },
+    {
+      "file": "ui/button-emas.png",
+      "width": 384,
+      "height": 128,
+      "bytes": 2086,
+      "sha256": "9bacdc470fe5d8c0987f9a3b6a56e0d006bb04a4f0863547cacd5b9ae8076f1c"
+    },
+    {
+      "file": "ui/button-merah.png",
+      "width": 384,
+      "height": 128,
+      "bytes": 2008,
+      "sha256": "496333422c4b8f068867bfa0e2ca144e4853af692bdfd11c00c240fbd249dc48"
+    },
+    {
+      "file": "ui/button-netral.png",
+      "width": 384,
+      "height": 128,
+      "bytes": 1877,
+      "sha256": "778d48a31179e4403af8c9f5973599e25db28a0a598246de2693ea7fc1e38a87"
+    },
+    {
+      "file": "ui/joystick-base.png",
+      "width": 256,
+      "height": 256,
+      "bytes": 28542,
+      "sha256": "6b298e954cd96cf24a4b0c1ee3e36f6f54025a762897f88eff18050843bd383e"
+    },
+    {
+      "file": "ui/joystick-knob.png",
+      "width": 256,
+      "height": 256,
+      "bytes": 19846,
+      "sha256": "1e53126bcb1c6ac7902ae77b85165a20e37f1e717858322c4a5f224945ceb656"
+    },
+    {
+      "file": "sky/sky-gradient.png",
+      "width": 64,
+      "height": 512,
+      "bytes": 894,
+      "sha256": "feec81092a6bf7334f128d7ed02b9142195979e051efdf7c83f487307470657c"
+    },
+    {
+      "file": "sky/cloud.png",
+      "width": 512,
+      "height": 256,
+      "bytes": 26292,
+      "sha256": "d3d59d04e036b71e83fdcf1e0390cb1da140ed1ca2cf06be7d6be2b66f433ec5"
+    },
+    {
+      "file": "sky/sun.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 14576,
+      "sha256": "0de2fcf6012e11e586c93225038b03725825d96c69008fa59215716fcad51b46"
+    },
+    {
+      "file": "characters/pedagang-wajah.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 8368,
+      "sha256": "6e6ca4e7d1bd9b8b6f6b9a59a1dbf06ad7fd9571fa9873822c595f5878b59eb1"
+    },
+    {
+      "file": "characters/pedagang-torso.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 7512,
+      "sha256": "4204f393b9a15121ffdb62da60eb3cd2fc2b56195baf792164406628cb454da7"
+    },
+    {
+      "file": "characters/desainer-wajah.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 7556,
+      "sha256": "4a7a6678ad016ef039a92b8495b5dd06e6d8e1fc8ee35160582f8f14f0710627"
+    },
+    {
+      "file": "characters/desainer-torso.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 9290,
+      "sha256": "90f780d8a5288e84cd39e47c5dd175cc67ee96cb8101f3a8b0df4c331e06c272"
+    },
+    {
+      "file": "characters/mentor-wajah.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 9534,
+      "sha256": "0256fe74958809deb49438d36159030ef514babf6225fe5415f88484325cbe91"
+    },
+    {
+      "file": "characters/mentor-torso.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 6917,
+      "sha256": "4f1bc02e42f227d6bed0d622ba08d067931370bbfbbba39528534cec0989ecbd"
+    },
+    {
+      "file": "characters/bankir-wajah.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 7200,
+      "sha256": "ce56311966bfb95234008d1ce9cecf2ee0a0f718b2a5c825704d19ab4cec1593"
+    },
+    {
+      "file": "characters/bankir-torso.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 6979,
+      "sha256": "7a450385e379a6b5bb0880b730e5574c7493811f946709c78733d0635885f059"
+    },
+    {
+      "file": "characters/petani-wajah.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 8955,
+      "sha256": "692350160d6383aa072460e19e7e261703c21a3a26014977dca893524b41744c"
+    },
+    {
+      "file": "characters/petani-torso.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 7439,
+      "sha256": "7ecfa46d6e4d685dcce5a7b862770c5a301c15685743596f525c09b5d568e9a0"
+    },
+    {
+      "file": "characters/pengrajin-wajah.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 7171,
+      "sha256": "18a3b217c50601c61cd08a46690575b7ff2aa96a5738190ea7bc8ab0b50b7e63"
+    },
+    {
+      "file": "characters/pengrajin-torso.png",
+      "width": 128,
+      "height": 128,
+      "bytes": 7731,
+      "sha256": "84835f36ef49b3134dc8afe3d56b5665c6cd08ec7b2822688b5b604018e82ed0"
+    },
+    {
+      "file": "preview/contact-sheet.png",
+      "width": 1752,
+      "height": 2360,
+      "bytes": 1477035,
+      "sha256": "881b8cf81804dc1bcde3557e531335a78ded9efb7e844d9e4ebbd7085f9827aa"
+    },
+    {
+      "file": "preview/mock-plaza-iso.png",
+      "width": 1500,
+      "height": 980,
+      "bytes": 1060417,
+      "sha256": "c0a51df4edb77682e77203f46e14230e380094c658e341699db836b7c6157378"
+    }
+  ]
+}

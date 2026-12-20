@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Entrepreneur World</title>
+<style>
+html,body{margin:0;height:100%;background:#0f0a1a;overflow:hidden;font-family:system-ui,sans-serif}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#ew-overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0f0a1a;color:#fff;z-index:10;padding:20px;box-sizing:border-box}
+#ew-overlay .kotak{max-width:520px;background:#1d1430;border:4px solid #5d9b2f;padding:24px;text-align:center}
+#ew-overlay h1{font-size:24px;margin:0 0 12px;letter-spacing:1px}
+#ew-overlay p{line-height:1.55;color:#e8e2f5}
+#ew-coba-lagi{display:none;background:#3f6b1c;color:#fff;border:3px solid #7bc043;padding:12px 22px;font-size:17px;font-weight:700;cursor:pointer}
+#ew-status{position:fixed;left:8px;bottom:8px;z-index:5;background:rgba(10,6,20,.82);color:#fff;border:1px solid #5d9b2f;padding:4px 7px;font-size:11px;line-height:1.3;max-width:min(62vw,340px);pointer-events:none}
+@media (max-height:480px){#ew-status{font-size:10px;max-width:46vw;padding:3px 6px}}
+</style>
+</head>
+<body>
+<div id="ew-overlay" role="status" aria-live="polite"><div class="kotak">
+<h1>ENTREPRENEUR WORLD</h1>
+<p id="ew-overlay-teks">Memuat kota Samarinda, NPC, dan misi...<br>Tanpa akun Minecraft. Cukup akun LMS / mode demo lokal.</p>
+<button id="ew-coba-lagi" type="button">COBA LAGI</button>
+</div></div>
+<div id="ew-status">Klik/ketuk game dulu agar keyboard aktif.</div>
+<canvas id="glcanvas" tabindex="1" aria-label="Dunia 3D Entrepreneur World. Gunakan WASD atau tombol sentuh untuk bergerak, Space atau tombol LOMPAT untuk melompat, drag atau Q/E untuk kamera, C untuk orang pertama/ketiga, F atau tombol INTERAKSI untuk menyelesaikan misi dan masuk ruangan, B untuk panel usaha, V untuk avatar dan skin karakter, N untuk peta besar dan fast travel, K untuk kualitas grafis, M untuk suara."></canvas>
+<script src="mq_js_bundle.js"></script>
+<script>
+// Kontrak integrasi: /game/index.html?misi=<slug>&avatar=<warna>-<aksesori>-<topi>
+// slug misi dikenal: ide-usaha (1), modal-awal (2), tantangan-usaha (3).
+// Tanpa slug / slug asing = mode bebas (0).
+//
+// Kontrak avatar (Milestone 4), semua nilai whitelist huruf kecil:
+//   warna:    hijau | biru | merah | kuning | ungu | hitam
+//   aksesori: tidak-ada | kacamata | syal | ransel
+//   topi:     tidak-ada | cap | kupluk | topi-anyaman
+// Contoh: ?misi=ide-usaha&avatar=merah-kacamata-cap
+// Komponen tak dikenal/kurang jatuh ke bawaan komponen itu
+// (hijau/tidak-ada/tidak-ada); parsing memakai pencocokan whitelist
+// (bukan split "-" naif) karena "tidak-ada"/"topi-anyaman" berstrip.
+// Query avatar dari LMS menang atas localStorage saat iframe dimuat dan
+// disinkronkan ke localStorage "ew-avatar-v1". Perubahan lewat panel
+// AVATAR (V) disimpan ke localStorage yang sama, memperbarui query URL
+// game (history.replaceState), dan mengirim postMessage ke induk:
+//   {tipe: "avatar-berubah", avatar: "<warna>-<aksesori>-<topi>"}
+// LMS boleh memakainya untuk menyimpan avatar profil; tidak wajib.
+//
+// Milestone 9: importer asset Minecraft lokal opsional. Pengguna yang
+// memiliki Minecraft legal dapat memilih berkas .jar versi Minecraft /
+// asset pack .zip miliknya sendiri; berkas hanya dibaca di perangkat
+// ini dan disimpan di IndexedDB lokal browser (cache), TIDAK diunggah
+// ke server dan tidak dibagikan. Tanpa berkas itu game memakai asset
+// bawaan orisinal. Reset simpanan menghapus cache asset lokal ini.
+//
+// Milestone 11: importer skin karakter lokal. Pengguna memilih skin
+// PNG 64x64/64x32, folder berisi PNG, zip skin pack, atau .mcpack
+// Bedrock miliknya sendiri (termasuk skin buatan/commission-nya);
+// berkas hanya dibaca dan disimpan di IndexedDB lokal perangkat ini,
+// TIDAK diunggah/dibagikan. Skin bawaan orisinal selalu tersedia.
+// Dunia 512x512, pintu/interior, NPC pejalan, peta besar/fast travel (tombol N).
+//
+// Milestone 3: status ekonomi tersimpan di localStorage "ew-ekonomi-v1"
+// dan ringkasannya dikirim ke halaman induk via postMessage:
+//   {tipe: "ringkasan-ekonomi", event_id: "ekonomi-<n>", koin,
+//    nilai_usaha, misi_harian_selesai}
+// event_id unik per perubahan bermakna (penghitung persisten) sehingga
+// halaman praktik LMS dapat meneruskannya secara idempoten.
+var EW_SLUG_DARI_KODE = {1: "ide-usaha", 2: "modal-awal", 3: "tantangan-usaha"};
+var EW_KODE_DARI_SLUG = {"ide-usaha": 1, "modal-awal": 2, "tantangan-usaha": 3};
+window.__ewHasil = null;
+window.__ewEkonomi = null;
+
+var EW_PARAMS = new URLSearchParams(window.location.search);
+var EW_PENGGUNA = /^[a-zA-Z0-9_-]{1,40}$/.test(EW_PARAMS.get("pengguna") || "")
+  ? EW_PARAMS.get("pengguna") : "demo-lokal";
+function ewKunci(nama) { return nama + ":" + EW_PENGGUNA; }
+var ewStatusTimer = null;
+function ewStatus(teks) {
+  var el = document.getElementById("ew-status");
+  if (el) {
+    el.textContent = teks;
+    el.style.display = "block";
+    if (ewStatusTimer) { window.clearTimeout(ewStatusTimer); }
+    ewStatusTimer = window.setTimeout(function() { el.style.display = "none"; }, 2800);
+  }
+  window.__ewStatus = teks;
+}
+var EW_KUNCI_EKONOMI = ewKunci("ew-ekonomi-v2");
+function ewBacaEkonomi() {
+  try {
+    var mentah = window.localStorage.getItem(EW_KUNCI_EKONOMI);
+    if (!mentah) { return null; }
+    var data = JSON.parse(mentah);
+    return Array.isArray(data) ? data : null;
+  } catch (e) { return null; }
+}
+
+// --- Avatar Milestone 4: whitelist + parse + simpan ---
+var EW_AVATAR_WARNA = ["hijau", "biru", "merah", "kuning", "ungu", "hitam"];
+var EW_AVATAR_AKSESORI = ["tidak-ada", "kacamata", "syal", "ransel"];
+var EW_AVATAR_TOPI = ["tidak-ada", "cap", "kupluk", "topi-anyaman"];
+var EW_KUNCI_AVATAR = ewKunci("ew-avatar-v2");
+window.__ewAvatar = null;
+var ewAvatarKode = null; // [warna, aksesori, topi] ter-cache
+
+function ewParseAvatar(teks) {
+  // Kembalikan [kodeWarna, kodeAksesori, kodeTopi]; tak dikenal -> 0.
+  var hasil = [0, 0, 0];
+  if (!teks) { return hasil; }
+  teks = String(teks).toLowerCase().trim();
+  var pisah = teks.indexOf("-");
+  var warnaTeks = pisah < 0 ? teks : teks.slice(0, pisah);
+  var sisa = pisah < 0 ? "" : teks.slice(pisah + 1);
+  var iw = EW_AVATAR_WARNA.indexOf(warnaTeks);
+  if (iw >= 0) { hasil[0] = iw; }
+  if (!sisa) { return hasil; }
+  // Cocokkan aksesori sebagai awalan whitelist dari sisa.
+  for (var a = 0; a < EW_AVATAR_AKSESORI.length; a++) {
+    var slugA = EW_AVATAR_AKSESORI[a];
+    if (sisa === slugA || sisa.indexOf(slugA + "-") === 0) {
+      hasil[1] = a;
+      var topiTeks = sisa === slugA ? "" : sisa.slice(slugA.length + 1);
+      var it = EW_AVATAR_TOPI.indexOf(topiTeks);
+      if (it >= 0) { hasil[2] = it; }
+      return hasil;
+    }
+  }
+  // Aksesori tak dikenal: coba selamatkan topi sebagai akhiran whitelist.
+  for (var t = 0; t < EW_AVATAR_TOPI.length; t++) {
+    var slugT = EW_AVATAR_TOPI[t];
+    if (sisa === slugT || sisa.slice(-(slugT.length + 1)) === "-" + slugT) {
+      hasil[2] = t;
+      return hasil;
+    }
+  }
+  return hasil;
+}
+function ewAvatarSlug(kode) {
+  return EW_AVATAR_WARNA[kode[0]] + "-" + EW_AVATAR_AKSESORI[kode[1]] +
+    "-" + EW_AVATAR_TOPI[kode[2]];
+}
+function ewMuatAvatarKode() {
+  if (ewAvatarKode) { return ewAvatarKode; }
+  var params = new URLSearchParams(window.location.search);
+  if (params.has("avatar")) {
+    // Query dari LMS menang; sinkronkan hasil ternormalisasi ke lokal.
+    ewAvatarKode = ewParseAvatar(params.get("avatar"));
+    try {
+      window.localStorage.setItem(EW_KUNCI_AVATAR, ewAvatarSlug(ewAvatarKode));
+    } catch (e) { /* localStorage tidak tersedia */ }
+  } else {
+    var tersimpan = null;
+    try { tersimpan = window.localStorage.getItem(EW_KUNCI_AVATAR); } catch (e) {}
+    ewAvatarKode = ewParseAvatar(tersimpan);
+  }
+  window.__ewAvatar = ewAvatarSlug(ewAvatarKode);
+  return ewAvatarKode;
+}
+function ewSimpanAvatar(warna, aksesori, topi) {
+  function valid(kode, daftar) {
+    return (kode >= 0 && kode < daftar.length) ? kode | 0 : 0;
+  }
+  ewAvatarKode = [
+    valid(warna, EW_AVATAR_WARNA),
+    valid(aksesori, EW_AVATAR_AKSESORI),
+    valid(topi, EW_AVATAR_TOPI)
+  ];
+  var slug = ewAvatarSlug(ewAvatarKode);
+  window.__ewAvatar = slug;
+  try {
+    window.localStorage.setItem(EW_KUNCI_AVATAR, slug);
+  } catch (e) { /* localStorage tidak tersedia: status in-memory saja */ }
+  try {
+    var url = new URL(window.location.href);
+    url.searchParams.set("avatar", slug);
+    window.history.replaceState(null, "", url.toString());
+  } catch (e) { /* URL tidak bisa diubah: abaikan */ }
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage(
+      {tipe: "avatar-berubah", avatar: slug}, window.location.origin);
+  }
+}
+
+// --- Jembatan avatar LMS <-> skin bawaan (JS saja) ---
+// Rust hanya memakai skin (panel V); avatar query LMS dipetakan ke skin
+// bawaan terdekat warnanya, dan pilihan skin bawaan dilaporkan balik ke
+// LMS sebagai avatar-berubah (aksesori/topi dipertahankan).
+var EW_SKIN_DARI_WARNA = [0, 3, 16, 2, 17, 23];
+// hijau=0 Avatar Pria, biru=3 Bankir, merah=16 Red Coat,
+// kuning=2 Pedagang Galeri, ungu=17 Purple Lava, hitam=23 Black Hoodie.
+// Indeks skin bawaan 0..25 -> kode warna terdekat (urutan SKIN_BAWAAN).
+var EW_WARNA_DARI_SKIN = [0,3,3,1,2,0,4,1,3,1,0,4,3,1,0,3,2,4,2,5,5,4,5,5,5,2];
+function ewSkinPilihanDariAvatarQuery() {
+  // Hanya bila LMS mengirim ?avatar=; pemanggil memastikan belum ada
+  // pilihan skin lokal pengguna, jadi pilihan lokal selalu menang.
+  if (!EW_PARAMS.has("avatar")) { return null; }
+  var warna = ewMuatAvatarKode()[0];
+  return [0, EW_SKIN_DARI_WARNA[warna], -1, -1, -1];
+}
+function ewLaporAvatarDariSkin(sumber, indeks) {
+  if ((sumber | 0) !== 0) { return; } // skin impor: tidak ada warna LMS
+  var warna = EW_WARNA_DARI_SKIN[indeks | 0];
+  if (typeof warna !== "number") { return; }
+  var kode = ewMuatAvatarKode();
+  ewSimpanAvatar(warna, kode[1], kode[2]);
+}
+
+// --- Misi/pengaturan Milestone 8 ---
+var EW_KUNCI_MISI = ewKunci("ew-misi-v2");
+var EW_KUNCI_PENGATURAN = ewKunci("ew-pengaturan-v2");
+var EW_KUNCI_ANTRE = ewKunci("ew-antre-sinkron-v2");
+function ewBacaArray(kunci) {
+  try {
+    var data = JSON.parse(window.localStorage.getItem(kunci) || "null");
+    return Array.isArray(data) ? data : null;
+  } catch (e) { return null; }
+}
+function ewMuatMisi() {
+  var lokal = ewBacaArray(EW_KUNCI_MISI) || [0, 0, 0];
+  var hasil = [lokal[0] ? 1 : 0, lokal[1] ? 1 : 0, lokal[2] ? 1 : 0];
+  var server = EW_PARAMS.get("selesai") || "";
+  for (var i = 0; i < 3; i++) { if (server.charAt(i) === "1") { hasil[i] = 1; } }
+  // Urutan wajib: bila misi lanjutan selesai, prasyarat dianggap selesai.
+  if (hasil[2]) { hasil[1] = 1; }
+  if (hasil[1]) { hasil[0] = 1; }
+  try { window.localStorage.setItem(EW_KUNCI_MISI, JSON.stringify(hasil)); } catch (e) {}
+  return hasil;
+}
+function ewAntre() { return ewBacaArray(EW_KUNCI_ANTRE) || []; }
+function ewSimpanAntre(antre) {
+  try { window.localStorage.setItem(EW_KUNCI_ANTRE, JSON.stringify(antre.slice(-20))); } catch (e) {}
+}
+var ewSedangKirim = false;
+function ewKirimAntre() {
+  if (ewSedangKirim) { return; }
+  var antre = ewAntre();
+  if (!antre.length) { return; }
+  if (window.location.hostname === "appassets.androidplatform.net") {
+    // APK demo lokal: tidak ada server LMS di host virtual asset.
+    ewStatus("Mode demo lokal APK: progres tersimpan di HP ini.");
+    return;
+  }
+  ewSedangKirim = true;
+  var item = antre[0];
+  ewStatus("Menyinkronkan misi ke LMS...");
+  fetch("/api/progres-game", {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "X-EW-Event": "1"},
+    credentials: "same-origin",
+    body: JSON.stringify({misi: item.misi, event_id: item.event_id})
+  }).then(function(res) {
+    return res.text().then(function(teks) {
+      var isi = teks;
+      try { isi = JSON.parse(teks); } catch (e) {}
+      window.__ewHasil = {misi: item.misi, event_id: item.event_id, http: res.status, ok: res.ok, body: isi};
+      if (res.ok) {
+        var sisa = ewAntre().filter(function(x) { return x.event_id !== item.event_id; });
+        ewSimpanAntre(sisa);
+        ewStatus("Misi tersinkron ke LMS.");
+      } else if (res.status === 401 || res.status === 403) {
+        ewStatus("Sesi LMS berakhir. Masuk lagi, progres lokal tetap tersimpan dan akan dikirim ulang.");
+      } else if (res.status === 409) {
+        ewStatus("Misi sebelumnya harus selesai dulu. Progres lokal tersimpan.");
+      } else {
+        ewStatus("Sinkron LMS gagal (" + res.status + "). Akan dicoba lagi otomatis.");
+      }
+    });
+  }).catch(function(err) {
+    window.__ewHasil = {misi: item.misi, event_id: item.event_id, ok: false, error: String(err)};
+    ewStatus("Offline/demo lokal: progres tersimpan di perangkat, sinkron menunggu koneksi LMS.");
+  }).finally(function() {
+    ewSedangKirim = false;
+    if (ewAntre().length) { window.setTimeout(ewKirimAntre, 15000); }
+  });
+}
+window.addEventListener("online", ewKirimAntre);
+
+// --- Musik/SFX prosedural WebAudio ---
+// AudioContext hanya dibuat/dijalankan dari ew_suara(), yang dipanggil game
+// sebagai respons interaksi pengguna (klik/tekan tombol/bergerak), jadi
+// tidak ada autoplay. Musik latar: nada pentatonik pelan tiap 2,2 detik.
+var ewAudio = {ctx: null, bisu: false, timerMusik: null, langkah: 0};
+function ewPastikanAudio() {
+  if (ewAudio.bisu) { return null; }
+  try {
+    if (!ewAudio.ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { return null; }
+      ewAudio.ctx = new AC();
+    }
+    if (ewAudio.ctx.state === "suspended") { ewAudio.ctx.resume(); }
+    return ewAudio.ctx;
+  } catch (e) { return null; }
+}
+function ewNada(frekuensi, mulai, durasi, volume, tipe) {
+  var ctx = ewAudio.ctx;
+  if (!ctx) { return; }
+  var osc = ctx.createOscillator();
+  var gain = ctx.createGain();
+  osc.type = tipe || "sine";
+  osc.frequency.value = frekuensi;
+  var t = ctx.currentTime + mulai;
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(volume, t + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + durasi);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + durasi + 0.05);
+}
+function ewMulaiMusik() {
+  if (ewAudio.timerMusik || ewAudio.bisu) { return; }
+  var skala = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25]; // pentatonik C
+  ewAudio.timerMusik = window.setInterval(function() {
+    if (ewAudio.bisu || !ewAudio.ctx || ewAudio.ctx.state !== "running") { return; }
+    // Pola deterministik lembut, bukan acak murni.
+    var indeks = [0, 2, 4, 3, 5, 4, 2, 1][ewAudio.langkah % 8];
+    ewAudio.langkah += 1;
+    ewNada(skala[indeks], 0, 1.6, 0.035, "triangle");
+    if (ewAudio.langkah % 4 === 0) { ewNada(130.81, 0, 2.0, 0.025, "sine"); }
+  }, 2200);
+}
+function ewSuara(jenis, bisu) {
+  ewAudio.bisu = !!bisu;
+  if (ewAudio.bisu) {
+    if (ewAudio.timerMusik) {
+      window.clearInterval(ewAudio.timerMusik);
+      ewAudio.timerMusik = null;
+    }
+    return;
+  }
+  if (!ewPastikanAudio()) { return; }
+  ewMulaiMusik();
+  // jenis: 0=klik 1=sukses 2=koin 3=gagal 4=pintu 99=atur mute saja
+  if (jenis === 0) { ewNada(660, 0, 0.12, 0.08, "square"); }
+  else if (jenis === 1) {
+    ewNada(523.25, 0, 0.18, 0.10, "triangle");
+    ewNada(659.25, 0.12, 0.18, 0.10, "triangle");
+    ewNada(783.99, 0.24, 0.30, 0.12, "triangle");
+  } else if (jenis === 2) {
+    ewNada(987.77, 0, 0.10, 0.09, "sine");
+    ewNada(1318.5, 0.07, 0.16, 0.09, "sine");
+  } else if (jenis === 3) { ewNada(196, 0, 0.25, 0.09, "sawtooth"); }
+  else if (jenis === 4) {
+    ewNada(392, 0, 0.16, 0.08, "triangle");
+    ewNada(587.33, 0.10, 0.22, 0.08, "triangle");
+  }
+}
+
+// --- Asset Minecraft lokal Milestone 9 (hanya perangkat pengguna) ---
+var ewAsset = {status: 3, baru: 0, bytes: null, nama: ""};
+// status: 0=belum ada, 1=siap baru, 2=galat, 3=memuat cache, 4=tersedia (sudah dikonsumsi)
+function ewAssetDb() {
+  return new Promise(function(resolve, reject) {
+    if (!window.indexedDB) { reject(new Error("IndexedDB tidak tersedia")); return; }
+    var req = window.indexedDB.open("ew-asset-lokal", 1);
+    req.onupgradeneeded = function() { req.result.createObjectStore("berkas"); };
+    req.onsuccess = function() { resolve(req.result); };
+    req.onerror = function() { reject(req.error); };
+  });
+}
+function ewAssetSimpanCache(nama, bytes) {
+  ewAssetDb().then(function(db) {
+    var tx = db.transaction("berkas", "readwrite");
+    tx.objectStore("berkas").put({nama: nama, bytes: bytes}, "paket");
+  }).catch(function() { /* cache gagal: asset tetap jalan sesi ini */ });
+}
+function ewAssetHapusCache() {
+  ewAsset.bytes = null; ewAsset.nama = ""; ewAsset.baru = 0; ewAsset.status = 0;
+  ewAssetDb().then(function(db) {
+    var tx = db.transaction("berkas", "readwrite");
+    tx.objectStore("berkas").delete("paket");
+  }).catch(function() {});
+}
+function ewAssetMuatCache() {
+  ewAssetDb().then(function(db) {
+    return new Promise(function(resolve, reject) {
+      var req = db.transaction("berkas", "readonly").objectStore("berkas").get("paket");
+      req.onsuccess = function() { resolve(req.result || null); };
+      req.onerror = function() { reject(req.error); };
+    });
+  }).then(function(isi) {
+    if (isi && isi.bytes && isi.bytes.byteLength > 0 &&
+        String(isi.nama || "").indexOf("(terbundel)") < 0) {
+      ewAsset.bytes = new Uint8Array(isi.bytes);
+      ewAsset.nama = isi.nama || "asset lokal";
+      ewAsset.baru = 0;
+      ewAsset.status = 1;
+    } else {
+      // Cache paket terbundel versi lama tidak dipakai lagi.
+      if (isi) { ewAssetHapusCache(); }
+      ewAsset.status = 0;
+    }
+  }).catch(function() { ewAsset.status = 0; });
+}
+ewAssetMuatCache();
+var ewAssetInput = null;
+function ewPilihAsset() {
+  try {
+    if (!ewAssetInput) {
+      ewAssetInput = document.createElement("input");
+      ewAssetInput.type = "file";
+      ewAssetInput.accept = ".jar,.zip,application/java-archive,application/zip";
+      ewAssetInput.style.display = "none";
+      document.body.appendChild(ewAssetInput);
+      ewAssetInput.addEventListener("change", function() {
+        var berkas = ewAssetInput.files && ewAssetInput.files[0];
+        ewAssetInput.value = "";
+        if (!berkas) { return; }
+        if (berkas.size > 1024 * 1024 * 1024) {
+          ewAsset.status = 2;
+          ewStatus("Berkas asset lokal terlalu besar (maks 1 GB). Asset bawaan dipakai.");
+          return;
+        }
+        ewStatus("Membaca asset lokal " + berkas.name + " di perangkat ini (tidak diunggah)...");
+        berkas.arrayBuffer().then(function(buffer) {
+          ewAsset.bytes = new Uint8Array(buffer);
+          ewAsset.nama = berkas.name;
+          ewAsset.baru = 1;
+          ewAsset.status = 1;
+          ewAssetSimpanCache(berkas.name, buffer);
+          ewStatus("Asset lokal siap: " + berkas.name + " (tersimpan hanya di perangkat ini).");
+        }).catch(function() {
+          ewAsset.status = 2;
+          ewStatus("Berkas asset lokal tidak bisa dibaca. Asset bawaan dipakai.");
+        });
+      });
+    }
+    ewAssetInput.click();
+  } catch (e) {
+    ewAsset.status = 2;
+    ewStatus("Pemilih berkas tidak tersedia di browser ini. Asset bawaan dipakai.");
+  }
+}
+
+
+// --- Skin karakter lokal Milestone 11 (hanya perangkat pengguna) ---
+var ewSkin = {status: 3, baru: 0, bytes: null, nama: ""};
+// status sama seperti asset: 0 belum ada, 1 siap, 2 galat, 3 memuat, 4 tersedia
+var EW_KUNCI_SKIN_PILIHAN = ewKunci("ew-skin-pilihan-v1");
+function ewSkinDb() {
+  return new Promise(function(resolve, reject) {
+    if (!window.indexedDB) { reject(new Error("IndexedDB tidak tersedia")); return; }
+    var req = window.indexedDB.open("ew-skin-lokal", 1);
+    req.onupgradeneeded = function() { req.result.createObjectStore("berkas"); };
+    req.onsuccess = function() { resolve(req.result); };
+    req.onerror = function() { reject(req.error); };
+  });
+}
+function ewSkinSimpanCache(nama, bytes) {
+  ewSkinDb().then(function(db) {
+    var tx = db.transaction("berkas", "readwrite");
+    tx.objectStore("berkas").put({nama: nama, bytes: bytes}, "paket:" + EW_PENGGUNA);
+  }).catch(function() { /* cache gagal: skin tetap jalan sesi ini */ });
+}
+function ewSkinHapusCache() {
+  ewSkin.bytes = null; ewSkin.nama = ""; ewSkin.baru = 0; ewSkin.status = 0;
+  try { window.localStorage.removeItem(EW_KUNCI_SKIN_PILIHAN); } catch (e) {}
+  ewSkinDb().then(function(db) {
+    var tx = db.transaction("berkas", "readwrite");
+    tx.objectStore("berkas").delete("paket:" + EW_PENGGUNA);
+  }).catch(function() {});
+}
+function ewSkinMuatCache() {
+  ewSkinDb().then(function(db) {
+    return new Promise(function(resolve, reject) {
+      var req = db.transaction("berkas", "readonly").objectStore("berkas")
+        .get("paket:" + EW_PENGGUNA);
+      req.onsuccess = function() { resolve(req.result || null); };
+      req.onerror = function() { reject(req.error); };
+    });
+  }).then(function(isi) {
+    if (isi && isi.bytes && isi.bytes.byteLength > 0) {
+      ewSkin.bytes = new Uint8Array(isi.bytes);
+      ewSkin.nama = isi.nama || "skin impor.zip";
+      ewSkin.baru = 0;
+      ewSkin.status = 1;
+    } else {
+      ewSkin.status = 0;
+    }
+  }).catch(function() { ewSkin.status = 0; });
+}
+ewSkinMuatCache();
+// Bundel banyak PNG (folder/pilihan ganda) menjadi zip store lokal
+// agar parser Rust menerima satu paket; tanpa kompresi/unggahan.
+var EW_CRC_TABEL = null;
+function ewCrc32(bytes) {
+  if (!EW_CRC_TABEL) {
+    EW_CRC_TABEL = [];
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) { c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); }
+      EW_CRC_TABEL[n] = c >>> 0;
+    }
+  }
+  var crc = 0xFFFFFFFF;
+  for (var i = 0; i < bytes.length; i++) {
+    crc = EW_CRC_TABEL[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function ewBuatZipStore(entri) {
+  // entri: [{nama, bytes:Uint8Array}] -> ArrayBuffer zip metode store.
+  var encoder = new TextEncoder();
+  var bagian = [];
+  var pusat = [];
+  var offset = 0;
+  entri.forEach(function(e) {
+    var namaBytes = encoder.encode(e.nama);
+    var crc = ewCrc32(e.bytes);
+    var lokal = new DataView(new ArrayBuffer(30));
+    lokal.setUint32(0, 0x04034b50, true);
+    lokal.setUint16(4, 20, true);
+    lokal.setUint16(6, 0x0800, true); // UTF-8
+    lokal.setUint16(8, 0, true); // store
+    lokal.setUint32(14, crc, true);
+    lokal.setUint32(18, e.bytes.length, true);
+    lokal.setUint32(22, e.bytes.length, true);
+    lokal.setUint16(26, namaBytes.length, true);
+    bagian.push(new Uint8Array(lokal.buffer), namaBytes, e.bytes);
+    var tengah = new DataView(new ArrayBuffer(46));
+    tengah.setUint32(0, 0x02014b50, true);
+    tengah.setUint16(4, 20, true);
+    tengah.setUint16(6, 20, true);
+    tengah.setUint16(8, 0x0800, true);
+    tengah.setUint16(10, 0, true);
+    tengah.setUint32(16, crc, true);
+    tengah.setUint32(20, e.bytes.length, true);
+    tengah.setUint32(24, e.bytes.length, true);
+    tengah.setUint16(28, namaBytes.length, true);
+    tengah.setUint32(42, offset, true);
+    pusat.push(new Uint8Array(tengah.buffer), namaBytes);
+    offset += 30 + namaBytes.length + e.bytes.length;
+  });
+  var ukuranPusat = pusat.reduce(function(a, b) { return a + b.length; }, 0);
+  var akhir = new DataView(new ArrayBuffer(22));
+  akhir.setUint32(0, 0x06054b50, true);
+  akhir.setUint16(8, entri.length, true);
+  akhir.setUint16(10, entri.length, true);
+  akhir.setUint32(12, ukuranPusat, true);
+  akhir.setUint32(16, offset, true);
+  var semua = bagian.concat(pusat, [new Uint8Array(akhir.buffer)]);
+  var total = semua.reduce(function(a, b) { return a + b.length; }, 0);
+  var hasil = new Uint8Array(total);
+  var pos = 0;
+  semua.forEach(function(b) { hasil.set(b, pos); pos += b.length; });
+  return hasil.buffer;
+}
+var ewSkinInputBerkas = null;
+var ewSkinInputFolder = null;
+function ewSkinSelesai(nama, buffer) {
+  ewSkin.bytes = new Uint8Array(buffer);
+  ewSkin.nama = nama;
+  ewSkin.baru = 1;
+  ewSkin.status = 1;
+  ewSkinSimpanCache(nama, buffer);
+  ewStatus("Skin lokal siap: " + nama + " (tersimpan hanya di perangkat ini).");
+}
+function ewSkinProsesBerkas(daftar) {
+  var berkas = Array.prototype.slice.call(daftar || []);
+  var relevan = berkas.filter(function(f) {
+    return /\.(png|zip|mcpack)$/i.test(f.name) &&
+      !/^(pack_icon|icon|manifest.*)\.png$/i.test(f.name);
+  }).slice(0, 64);
+  if (!relevan.length) {
+    ewSkin.status = 2;
+    ewStatus("Tidak ada skin PNG/zip/.mcpack di pilihan itu. Skin sebelumnya tetap dipakai.");
+    return;
+  }
+  var total = relevan.reduce(function(a, f) { return a + f.size; }, 0);
+  if (total > 64 * 1024 * 1024) {
+    ewSkin.status = 2;
+    ewStatus("Berkas skin terlalu besar (maks 64 MB). Skin sebelumnya tetap dipakai.");
+    return;
+  }
+  ewStatus("Membaca skin lokal di perangkat ini (tidak diunggah)...");
+  if (relevan.length === 1) {
+    var satu = relevan[0];
+    satu.arrayBuffer().then(function(buffer) {
+      ewSkinSelesai(satu.name, buffer);
+    }).catch(function() {
+      ewSkin.status = 2;
+      ewStatus("Berkas skin tidak bisa dibaca. Skin sebelumnya tetap dipakai.");
+    });
+    return;
+  }
+  Promise.all(relevan.map(function(f) {
+    return f.arrayBuffer().then(function(buffer) {
+      return {nama: (f.webkitRelativePath || f.name).replace(/\\/g, "/"),
+              bytes: new Uint8Array(buffer)};
+    });
+  })).then(function(entri) {
+    ewSkinSelesai("skin-folder.zip", ewBuatZipStore(entri));
+  }).catch(function() {
+    ewSkin.status = 2;
+    ewStatus("Folder skin tidak bisa dibaca. Skin sebelumnya tetap dipakai.");
+  });
+}
+function ewPilihSkin(mode) {
+  try {
+    if (mode === 1) {
+      if (!ewSkinInputFolder) {
+        ewSkinInputFolder = document.createElement("input");
+        ewSkinInputFolder.type = "file";
+        ewSkinInputFolder.multiple = true;
+        ewSkinInputFolder.setAttribute("webkitdirectory", "");
+        ewSkinInputFolder.style.display = "none";
+        document.body.appendChild(ewSkinInputFolder);
+        ewSkinInputFolder.addEventListener("change", function() {
+          ewSkinProsesBerkas(ewSkinInputFolder.files);
+          ewSkinInputFolder.value = "";
+        });
+      }
+      ewSkinInputFolder.click();
+    } else {
+      if (!ewSkinInputBerkas) {
+        ewSkinInputBerkas = document.createElement("input");
+        ewSkinInputBerkas.type = "file";
+        ewSkinInputBerkas.multiple = true;
+        ewSkinInputBerkas.accept = ".png,.zip,.mcpack,image/png,application/zip";
+        ewSkinInputBerkas.style.display = "none";
+        document.body.appendChild(ewSkinInputBerkas);
+        ewSkinInputBerkas.addEventListener("change", function() {
+          ewSkinProsesBerkas(ewSkinInputBerkas.files);
+          ewSkinInputBerkas.value = "";
+        });
+      }
+      ewSkinInputBerkas.click();
+    }
+  } catch (e) {
+    ewSkin.status = 2;
+    ewStatus("Pemilih berkas skin tidak tersedia di browser ini. Skin bawaan dipakai.");
+  }
+}
+
+miniquad_add_plugin({register_plugin: function(io) {
+  io.env.ew_kode_misi = function() {
+    var slug = new URLSearchParams(window.location.search).get("misi");
+    return EW_KODE_DARI_SLUG[slug] || 0;
+  };
+  io.env.ew_lapor_misi = function(kode) {
+    var slug = EW_SLUG_DARI_KODE[kode];
+    if (!slug) { return; }
+    var eventId = slug + "-selesai";
+    var antre = ewAntre();
+    if (!antre.some(function(x) { return x.event_id === eventId; })) {
+      antre.push({misi: slug, event_id: eventId});
+      ewSimpanAntre(antre);
+    }
+    window.__ewHasil = {misi: slug, event_id: eventId, status: "antre"};
+    ewKirimAntre();
+  };
+  io.env.ew_muat_misi = function(indeks) {
+    var misi = ewMuatMisi();
+    return (indeks >= 0 && indeks < 3) ? misi[indeks] : 0;
+  };
+  io.env.ew_simpan_misi = function(a, b, c) {
+    try {
+      window.localStorage.setItem(EW_KUNCI_MISI, JSON.stringify([a ? 1 : 0, b ? 1 : 0, c ? 1 : 0]));
+    } catch (e) {}
+  };
+  io.env.ew_muat_pengaturan = function(indeks) {
+    var data = ewBacaArray(EW_KUNCI_PENGATURAN);
+    if (!data || typeof data[indeks] !== "number") { return -99999; }
+    return data[indeks] | 0;
+  };
+  io.env.ew_simpan_pengaturan = function(jarak, kualitas, bisu, orangPertama, assetMinecraft,
+      sensMouse, sensSentuh, invertY, ukuranTombol, opacityTombol, joystickKiri, kunciMouse, assetDitanya) {
+    try {
+      window.localStorage.setItem(EW_KUNCI_PENGATURAN,
+        JSON.stringify([jarak | 0, kualitas | 0, bisu ? 1 : 0, orangPertama ? 1 : 0,
+          assetMinecraft ? 1 : 0, sensMouse | 0, sensSentuh | 0, invertY ? 1 : 0,
+          ukuranTombol | 0, opacityTombol | 0, joystickKiri ? 1 : 0, kunciMouse ? 1 : 0, assetDitanya ? 1 : 0]));
+    } catch (e) {}
+  };
+  // --- Pointer lock mouse look (Milestone 9 rombak kontrol) ---
+  // Delta mentah terakumulasi di sini; Rust mengonsumsi per frame.
+  // Bila browser/iframe menolak pointer lock, game jatuh ke drag.
+  var ewPointer = {dx: 0, dy: 0};
+  document.addEventListener("mousemove", function(e) {
+    if (document.pointerLockElement === canvas) {
+      ewPointer.dx += e.movementX || 0;
+      ewPointer.dy += e.movementY || 0;
+    }
+  });
+  io.env.ew_pointer_minta = function() {
+    try {
+      var hasil = canvas.requestPointerLock({unadjustedMovement: true});
+      if (hasil && hasil.catch) { hasil.catch(function() {
+        try { canvas.requestPointerLock(); } catch (e) {}
+      }); }
+    } catch (e) {
+      try { canvas.requestPointerLock(); } catch (e2) {}
+    }
+  };
+  io.env.ew_pointer_lepas = function() {
+    try { if (document.pointerLockElement) { document.exitPointerLock(); } } catch (e) {}
+  };
+  io.env.ew_pointer_terkunci = function() {
+    return document.pointerLockElement === canvas ? 1 : 0;
+  };
+  io.env.ew_pointer_delta = function(sumbu) {
+    var nilai = sumbu === 0 ? ewPointer.dx : ewPointer.dy;
+    if (sumbu === 0) { ewPointer.dx = 0; } else { ewPointer.dy = 0; }
+    return Math.round(nilai * 10);
+  };
+  // --- Antrean tap sentuh (anti tertelan frame lambat) ---
+  var ewTapAntre = [];
+  canvas.addEventListener("pointerdown", function(e) {
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") { return; }
+    var rect = canvas.getBoundingClientRect();
+    // Game memakai piksel logis CSS (clientWidth), bukan piksel fisik.
+    var x = (e.clientX - rect.left) * (canvas.clientWidth / Math.max(1, rect.width));
+    var y = (e.clientY - rect.top) * (canvas.clientHeight / Math.max(1, rect.height));
+    ewTapAntre.push([Math.round(x * 10), Math.round(y * 10)]);
+    if (ewTapAntre.length > 16) { ewTapAntre.shift(); }
+  });
+  io.env.ew_tap_ambil = function(sumbu) {
+    if (!ewTapAntre.length) { return -1; }
+    if (sumbu === 0) { return ewTapAntre[0][0]; }
+    return ewTapAntre.shift()[1];
+  };
+  io.env.ew_sentuh_kasar = function() {
+    try {
+      return (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
+        (navigator.maxTouchPoints || 0) > 0 ? 1 : 0;
+    } catch (e) { return 0; }
+  };
+  window.__ewHud = null;
+  io.env.ew_debug_hud = function(px, pz, mx, my, kx, ky, panel) {
+    window.__ewHud = {
+      pemain: [px / 10, pz / 10],
+      masukan: [mx / 1000, my / 1000],
+      knob: [kx / 1000, ky / 1000],
+      panel: panel | 0
+    };
+  };
+  // --- Gamepad web (stick + tombol standar) ---
+  io.env.ew_gamepad = function(indeks) {
+    try {
+      var daftar = navigator.getGamepads ? navigator.getGamepads() : [];
+      var pad = null;
+      for (var i = 0; i < daftar.length; i++) {
+        if (daftar[i] && daftar[i].connected) { pad = daftar[i]; break; }
+      }
+      if (!pad) { return 0; }
+      var sumbu = function(n) { return Math.round((pad.axes[n] || 0) * 1000); };
+      var tombol = function(n) {
+        return pad.buttons[n] && pad.buttons[n].pressed ? 1 : 0;
+      };
+      switch (indeks) {
+        case 0: return 1;
+        case 1: return sumbu(0);
+        case 2: return sumbu(1);
+        case 3: return sumbu(2);
+        case 4: return sumbu(3);
+        case 5: return tombol(0);   // A / silang: lompat
+        case 6: return tombol(2);   // X / kotak: interaksi
+        case 7: return tombol(9);   // Start/Options: menu
+        case 8: return tombol(7) || tombol(10); // RT/L3: sprint
+        case 9: return tombol(3);   // Y / segitiga: kamera
+        default: return 0;
+      }
+    } catch (e) { return 0; }
+  };
+  // --- Asset Minecraft lokal Milestone 9 ---
+  io.env.ew_pilih_asset = function() { ewPilihAsset(); };
+  io.env.ew_asset_status = function() { return ewAsset.status | 0; };
+  io.env.ew_asset_baru = function() { return ewAsset.baru | 0; };
+  io.env.ew_asset_ukuran = function() {
+    return ewAsset.bytes ? ewAsset.bytes.byteLength : 0;
+  };
+  io.env.ew_asset_salin = function(tujuan, offset, panjang) {
+    if (!ewAsset.bytes || typeof wasm_memory === "undefined") { return 0; }
+    var awal = Math.max(0, offset | 0);
+    var jumlah = Math.min(panjang | 0, ewAsset.bytes.byteLength - awal);
+    if (jumlah <= 0) { return 0; }
+    new Uint8Array(wasm_memory.buffer, tujuan, jumlah)
+      .set(ewAsset.bytes.subarray(awal, awal + jumlah));
+    return jumlah;
+  };
+  io.env.ew_asset_konsumsi = function() {
+    ewAsset.baru = 0;
+    if (ewAsset.status === 1) { ewAsset.status = 4; }
+  };
+  // --- Skin karakter lokal Milestone 11 ---
+  io.env.ew_pilih_skin = function(mode) { ewPilihSkin(mode | 0); };
+  io.env.ew_skin_status = function() { return ewSkin.status | 0; };
+  io.env.ew_skin_baru = function() { return ewSkin.baru | 0; };
+  io.env.ew_skin_ukuran = function() {
+    return ewSkin.bytes ? ewSkin.bytes.byteLength : 0;
+  };
+  io.env.ew_skin_salin = function(tujuan, offset, panjang) {
+    if (!ewSkin.bytes || typeof wasm_memory === "undefined") { return 0; }
+    var awal = Math.max(0, offset | 0);
+    var jumlah = Math.min(panjang | 0, ewSkin.bytes.byteLength - awal);
+    if (jumlah <= 0) { return 0; }
+    new Uint8Array(wasm_memory.buffer, tujuan, jumlah)
+      .set(ewSkin.bytes.subarray(awal, awal + jumlah));
+    return jumlah;
+  };
+  io.env.ew_skin_konsumsi = function() {
+    ewSkin.baru = 0;
+    if (ewSkin.status === 1) { ewSkin.status = 4; }
+  };
+  io.env.ew_skin_nama_panjang = function() {
+    return new TextEncoder().encode(ewSkin.nama || "").length;
+  };
+  io.env.ew_skin_nama_byte = function(indeks) {
+    var bytes = new TextEncoder().encode(ewSkin.nama || "");
+    return (indeks >= 0 && indeks < bytes.length) ? bytes[indeks] : 0;
+  };
+  io.env.ew_muat_skin_pilihan = function(indeks) {
+    var data = ewBacaArray(EW_KUNCI_SKIN_PILIHAN);
+    if (!data) { data = ewSkinPilihanDariAvatarQuery(); }
+    if (!data || typeof data[indeks] !== "number") { return -99999; }
+    return data[indeks] | 0;
+  };
+  io.env.ew_simpan_skin_pilihan = function(sumber, indeks, model, npc, skinNpc) {
+    try {
+      window.localStorage.setItem(EW_KUNCI_SKIN_PILIHAN,
+        JSON.stringify([sumber | 0, indeks | 0, model | 0, npc | 0, skinNpc | 0]));
+    } catch (e) {}
+    ewLaporAvatarDariSkin(sumber, indeks);
+  };
+  io.env.ew_reset_simpanan = function() {
+    try {
+      [EW_KUNCI_EKONOMI, EW_KUNCI_AVATAR, EW_KUNCI_MISI, EW_KUNCI_PENGATURAN, EW_KUNCI_ANTRE]
+        .forEach(function(k) { window.localStorage.removeItem(k); });
+    } catch (e) {}
+    ewAvatarKode = [0, 0, 0];
+    ewAssetHapusCache();
+    ewSkinHapusCache();
+    ewStatus("Simpanan lokal direset, termasuk cache asset dan skin lokal.");
+  };
+  // --- Ekonomi Milestone 3 ---
+  io.env.ew_hari_ini = function() {
+    return Math.floor(Date.now() / 86400000);
+  };
+  io.env.ew_bucket_waktu = function() {
+    return Math.floor(Date.now() / 60000);
+  };
+  io.env.ew_muat_ekonomi = function(indeks) {
+    var data = ewBacaEkonomi();
+    if (!data || typeof data[indeks] !== "number") { return -99999; }
+    return data[indeks] | 0;
+  };
+  io.env.ew_simpan_ekonomi = function(koin, inv0, inv1, inv2, inv3, inv4,
+      totalBeli, totalJual, hari, progresHarian, harianSelesai, penghitungEvent,
+      produksiResep, produksiSisaPersepuluh, misiSampingan) {
+    try {
+      window.localStorage.setItem(EW_KUNCI_EKONOMI, JSON.stringify([
+        koin, inv0, inv1, inv2, inv3, inv4, totalBeli, totalJual, hari,
+        progresHarian, harianSelesai, penghitungEvent,
+        produksiResep, produksiSisaPersepuluh, misiSampingan || 0
+      ]));
+    } catch (e) { /* localStorage tidak tersedia: status in-memory saja */ }
+  };
+  io.env.ew_kirim_ringkasan = function(penghitungEvent, koin, nilaiUsaha, harianSelesai) {
+    var pesan = {
+      tipe: "ringkasan-ekonomi",
+      event_id: "ekonomi-" + penghitungEvent,
+      koin: koin,
+      nilai_usaha: nilaiUsaha,
+      misi_harian_selesai: !!harianSelesai
+    };
+    window.__ewEkonomi = pesan;
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(pesan, window.location.origin);
+    }
+  };
+  io.env.ew_suara = function(jenis, bisu) { ewSuara(jenis, bisu); };
+  // --- Avatar Milestone 4 ---
+  io.env.ew_muat_avatar = function(bagian) {
+    var kode = ewMuatAvatarKode();
+    return (bagian >= 0 && bagian < 3) ? kode[bagian] : 0;
+  };
+  io.env.ew_simpan_avatar = function(warna, aksesori, topi) {
+    ewSimpanAvatar(warna, aksesori, topi);
+  };
+}});
+// Bootstrap dengan loading/error/retry yang jelas (bukan layar hitam).
+// Overlay HANYA hilang setelah ekspor WASM benar-benar ada (game mulai);
+// fetch/compile/load yang gagal atau menggantung menampilkan penyebab +
+// tombol COBA LAGI. Penting di WebView Android: fetch() ke file://
+// tidak didukung (skema file ditolak), jadi APK wajib menyajikan asset
+// lewat https virtual (appassets.androidplatform.net) / server HTTP.
+(function ewMulai() {
+  var overlay = document.getElementById("ew-overlay");
+  var teks = document.getElementById("ew-overlay-teks");
+  var tombol = document.getElementById("ew-coba-lagi");
+  var canvas = document.getElementById("glcanvas");
+  var mulai = false;
+  var gagalSudah = false;
+  function gagal(pesan) {
+    if (mulai || gagalSudah) { return; }
+    gagalSudah = true;
+    window.__ewGagal = pesan;
+    if (overlay) { overlay.style.display = "flex"; }
+    if (teks) {
+      teks.innerHTML = "";
+      teks.appendChild(document.createTextNode(pesan));
+      teks.appendChild(document.createElement("br"));
+      teks.appendChild(document.createElement("br"));
+      teks.appendChild(document.createTextNode(
+        "Tekan COBA LAGI. Bila tetap gagal, catat pesan di atas. " +
+        "Progres lokalmu tidak hilang."));
+    }
+    if (tombol) { tombol.style.display = "inline-block"; }
+    ewStatus("Game gagal dimuat. Tekan COBA LAGI.");
+  }
+  window.addEventListener("error", function(e) {
+    gagal("Game gagal dimuat: " + (e.message || "galat JavaScript") +
+      (e.filename ? " (" + e.filename + ":" + e.lineno + ")" : "") + ".");
+  });
+  window.addEventListener("unhandledrejection", function(e) {
+    var r = e.reason;
+    gagal("Game gagal dimuat: " + String(r && r.message ? r.message : r) + ".");
+  });
+  if (tombol) {
+    tombol.addEventListener("click", function() { window.location.reload(); });
+  }
+  if (canvas) {
+    canvas.addEventListener("pointerdown", function() {
+      canvas.focus();
+    });
+    canvas.addEventListener("keydown", function(e) {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Tab"].indexOf(e.key) >= 0) {
+        e.preventDefault();
+      }
+    });
+  }
+  if (window.location.protocol === "file:") {
+    gagal("Game tidak bisa dimuat dari file:// karena fetch WebAssembly " +
+      "menolak skema file. Buka lewat APK terbaru atau server LMS (http/https).");
+    return;
+  }
+  if (typeof load !== "function") {
+    gagal("Berkas mq_js_bundle.js gagal dimuat, jadi game tidak bisa mulai.");
+    return;
+  }
+  // Uji WebGL di canvas SEMENTARA. Jangan sentuh canvas game:
+  // konteks yang sudah dibuat/dihilangkan membuat macroquad gagal init.
+  var gl = null;
+  try {
+    var uji = document.createElement("canvas");
+    gl = uji.getContext("webgl2") || uji.getContext("webgl");
+  } catch (e) { gl = null; }
+  if (!gl) {
+    gagal("Perangkat/browser ini tidak mendukung WebGL, jadi dunia 3D tidak bisa dibuka. " +
+      "Coba aktifkan akselerasi perangkat keras / perbarui Android System WebView.");
+    return;
+  }
+  function denganTimeout(promise, ms, label) {
+    return Promise.race([promise, new Promise(function(_, reject) {
+      window.setTimeout(function() {
+        reject(new Error(label + " tidak selesai dalam " + Math.round(ms / 1000) +
+          " detik (timeout) dari " + window.location.href));
+      }, ms);
+    })]);
+  }
+  denganTimeout(fetch("game.wasm", {credentials: "same-origin"}), 20000,
+      "Mengunduh game.wasm").then(function(res) {
+    if (!res.ok) { throw new Error("game.wasm HTTP " + res.status); }
+    var tipe = res.headers.get("content-type") || "";
+    if (tipe.indexOf("text/html") >= 0) {
+      throw new Error("sesi berakhir (server mengirim halaman masuk, bukan game.wasm)");
+    }
+    return denganTimeout(res.arrayBuffer(), 20000, "Membaca game.wasm");
+  }).then(function(bytes) {
+    if (bytes.byteLength < 10000) { throw new Error("berkas game.wasm tidak lengkap (" + bytes.byteLength + " byte)"); }
+    return denganTimeout(WebAssembly.compile(bytes), 30000, "Mengompilasi game.wasm");
+  }).then(function() {
+    window.__ewWasmSiap = true;
+    load("game.wasm");
+    var batas = Date.now() + 30000;
+    (function tungguMulai() {
+      if (window.wasm_exports && window.wasm_memory) {
+        mulai = true;
+        window.__ewMulai = true;
+        if (overlay) { overlay.style.display = "none"; }
+        ewStatus("Ketuk game dulu agar kontrol aktif. MENU = pengaturan.");
+        ewKirimAntre();
+        return;
+      }
+      if (Date.now() > batas) {
+        gagal("game.wasm terunduh dan terkompilasi, tapi game tidak mulai " +
+          "dalam 30 detik (load mq_js_bundle/WebGL gagal).");
+        return;
+      }
+      window.setTimeout(tungguMulai, 100);
+    })();
+  }).catch(function(err) {
+    gagal("Game gagal dimuat: " + String(err && err.message ? err.message : err) + ".");
+  });
+})();
+</script>
+</body>
+</html>
