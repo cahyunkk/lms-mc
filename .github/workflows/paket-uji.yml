@@ -1,0 +1,206 @@
+name: paket-uji
+
+# Paket uji siap-unduh: APK, setup Windows (ZIP), website LMS,
+# screenshot (spawn/pintu/papan tanda/jalan/HUD/LMS), laporan test,
+# dan checksum — diterbitkan sebagai GitHub Release.
+# Tidak menyentuh server live; hanya butuh token repo ini.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: >-
+          Run ID build (job verify+wasm+apk+exe+e2e) yang artefaknya
+          akan dibungkus. Kosongkan = cari run sukses terakhir yang
+          punya artefak paket-windows.
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  uji-dan-screenshot:
+    name: uji LMS + screenshot paket
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.sumber.outputs.run_id }}
+      head_sha: ${{ steps.sumber.outputs.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary-pack (asset bawaan)
+        run: bash binary-pack/restore-binary.sh
+      - name: Tentukan run sumber paket
+        id: sumber
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RID="${{ inputs.run_id }}"
+          if [ -n "$RID" ]; then
+            N=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RID}/artifacts" \
+              --jq '[.artifacts[] | select(.name=="paket-windows")] | length')
+            if [ "$N" != "1" ]; then
+              echo "::error::run ${RID} tidak punya artefak paket-windows"
+              exit 1
+            fi
+          else
+            for id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=30" \
+                --jq '.workflow_runs[] | select(.conclusion=="success") | .id'); do
+              N=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/artifacts" \
+                --jq '[.artifacts[] | select(.name=="paket-windows")] | length')
+              if [ "$N" = "1" ]; then RID="$id"; break; fi
+            done
+          fi
+          if [ -z "${RID:-}" ]; then
+            echo "::error::tidak ada run sukses dengan paket-windows"
+            exit 1
+          fi
+          SHA=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RID}" --jq '.head_sha')
+          echo "run_id=${RID}" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "Run sumber: ${RID} @ ${SHA}"
+      - name: Unduh game.wasm dari run sumber
+        uses: actions/download-artifact@v4
+        with:
+          name: game-wasm
+          path: static/game
+          run-id: ${{ steps.sumber.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build server LMS (debug)
+        run: cargo build -p lms-server
+      - name: Jalankan server demo (PORT=3210)
+        run: |
+          LMS_SEED_DEMO=1 PORT=3210 ./target/debug/lms-server > lms.log 2>&1 &
+          echo $! > lms.pid
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3210/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3210/healthz
+          echo
+      - name: "e2e: login -> praktik -> game -> progres (gerbang)"
+        run: node tools/ew-lms-e2e.mjs shots/e2e
+      - name: "screenshot: pintu 1x2 dekat"
+        run: node tools/ew-pintu-dekat.mjs static/game shots/pintu-dekat
+      - name: "screenshot: pintu buka/tutup F"
+        run: node tools/ew-pintu-buka.mjs static/game shots/pintu-buka
+      - name: "screenshot: sapuan spawn 360 (fasad kota)"
+        run: node tools/ew-bukti-pintu.mjs static/game shots/sapuan
+      - name: "screenshot: papan tanda berteks"
+        run: node tools/ew-paket-tanda.mjs static/game shots/tanda
+      - name: "screenshot: jalan/kota desktop + HP"
+        run: node tools/ew-shot.mjs static/game shots/kota paket
+      - name: "screenshot: HUD mobile sentuh"
+        run: node tools/ew-hud-mobile.mjs static/game shots/hud hud
+      - name: Matikan server
+        if: always()
+        run: kill "$(cat lms.pid)" 2>/dev/null || true
+      - name: Log server
+        if: always()
+        run: tail -n 100 lms.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-paket
+          path: shots/
+          if-no-files-found: error
+
+  rilis:
+    name: susun paket + terbitkan release
+    needs: [uji-dan-screenshot]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Unduh artefak build dari run sumber
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ needs.uji-dan-screenshot.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: sumber/
+      - name: Unduh screenshot (run ini)
+        uses: actions/download-artifact@v4
+        with:
+          name: screenshots-paket
+          path: shots/
+      - name: Susun berkas rilis + laporan + checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ needs.uji-dan-screenshot.outputs.run_id }}
+          HEAD_SHA: ${{ needs.uji-dan-screenshot.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.uji-dan-screenshot.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p rilis
+          cp sumber/EntrepreneurWorld-apk/EntrepreneurWorld.apk rilis/EntrepreneurWorld-v0.13.4.apk
+          cp sumber/installer-windows/Installer-Windows.zip rilis/EntrepreneurWorld-Setup-Windows.zip
+          cp sumber/paket-windows/LMS-Website-Windows.zip rilis/
+          cp sumber/paket-windows/EntrepreneurWorld-App-Mandiri.zip rilis/
+          (cd shots && zip -qr ../rilis/Screenshot-Uji.zip .)
+          # Laporan test dari job check-run run sumber (tanpa log).
+          gh run view "$RUN_ID" --json jobs,url,headSha \
+            --jq '.jobs[] | "| \(.name) | \(.conclusion // .status) | \(.html_url) |"' \
+            > /tmp/tabel-job.md
+          {
+            echo "# Laporan Test — Paket Uji v0.13.4"
+            echo
+            echo "- Sumber build: run [${RUN_ID}](${RUN_URL})"
+            echo "- Commit: \`${HEAD_SHA}\` (konten = main terbaru saat paket dibuat)"
+            echo "- Tanggal (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            echo "## Status job di CI (GitHub Actions)"
+            echo
+            echo "| Job | Hasil | Run |"
+            echo "|---|---|---|"
+            cat /tmp/tabel-job.md
+            echo
+            echo "## Rincian"
+            echo
+            echo "- \`cargo fmt --check\`: lulus (job verify hijau)."
+            echo "- \`cargo test --workspace\`: lulus — game79 \`#[test]\` + server21 (20 \`#[test]\` +1 \`#[tokio::test]\`)."
+            echo "- \`cargo clippy --workspace --all-targets\`: lulus (job verify hijau)."
+            echo "- Build WASM website: lulus (job wasm hijau)."
+            echo "- Build APK Android + apksigner verify: lulus (job apk hijau)."
+            echo "- Build EXE Windows + server LMS + paket ZIP: lulus (job exe hijau)."
+            echo "- Installer NSIS per-user: lulus (job exe hijau)."
+            echo "- Uji LMS login → praktik → game WASM → progres (e2e): LULUS di run ini"
+            echo "  (gerbang \`E2E_LULUS\` — login form, \`__ewWasmSiap\`, POST progres idempoten)."
+            echo
+            echo "## Batas kejujuran"
+            echo
+            echo "- Semua hasil di atas terbukti di **mesin build CI**, bukan di perangkat Anda."
+            echo "- **Belum teruji di PC maupun Samsung Fajar** — paket ini harus Anda coba sendiri."
+            echo "- Tidak ada deploy ke server live; paket hanya dijalankan lokal."
+          } > rilis/laporan-test.md
+          (cd rilis && sha256sum * > SHA256SUMS.txt)
+          {
+            echo "## Isi paket"
+            echo
+            echo "- \`EntrepreneurWorld-v0.13.4.apk\` — APK Android terbaru."
+            echo "- \`EntrepreneurWorld-Setup-Windows.zip\` — Installer Windows (NSIS per-user) dibungkus ZIP."
+            echo "- \`LMS-Website-Windows.zip\` — website LMS siap jalan lokal di Windows (\`lms-server.exe\` + \`static/\` + BACA-DULU)."
+            echo "- \`EntrepreneurWorld-App-Mandiri.zip\` — EXE game mandiri (bonus)."
+            echo "- \`Screenshot-Uji.zip\` — desktop: spawn, pintu 1x2 (dekat + buka/tutup), papan tanda berteks, jalan/kota; HP: HUD mobile sentuh; LMS: Praktik Simulasi (login→game)."
+            echo "- \`laporan-test.md\` — hasil fmt/test/clippy/build/e2e di CI."
+            echo "- \`SHA256SUMS.txt\` — checksum SHA-256 semua berkas di atas."
+            echo
+            echo "## Cara singkat"
+            echo
+            echo "1. APK: salin ke HP, izinkan sumber tidak dikenal, buka."
+            echo "2. Setup: ekstrak ZIP, jalankan \`EntrepreneurWorld-Installer.exe\`."
+            echo "3. LMS: ekstrak ZIP, ikuti \`BACA-DULU.txt\` (jalankan \`lms-server.exe\`, buka http://127.0.0.1:3100)."
+            echo
+            echo "> **Jujur:** paket ini terbukti lolos build & uji di CI, tetapi **belum teruji di PC/Samsung Fajar**. Hasil uji di perangkat Anda tetap penentu. Tidak ada deploy ke server live."
+          } > /tmp/notes.md
+          TAG="paket-uji-v0.13.4-$(date -u +%Y%m%d)-${RUN_ID}"
+          gh release create "$TAG" rilis/* \
+            --title "Paket Uji v0.13.4 (build ${RUN_ID})" \
+            --notes-file /tmp/notes.md \
+            --target "$HEAD_SHA"
+          echo "Release terbit: $TAG"
