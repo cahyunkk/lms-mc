@@ -4346,7 +4346,7 @@ fn sematkan_cors(h: &mut HeaderMap, asal: &str) {
 /// Bearer wajib membawa token sendiri. Tidak ada
 /// Access-Control-Allow-Credentials — cookie lintas-asal memang tidak
 /// didukung.
-async fn cors_api(req: Request, next: Next) -> Response {
+async fn cors_api(req: Request<Body>, next: Next) -> Response {
     let asal = req
         .headers()
         .get(header::ORIGIN)

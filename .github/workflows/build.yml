@@ -53,7 +53,7 @@ jobs:
           if [ "$f" != 0 ] || [ "$st" != 0 ] || [ "$c" != 0 ]; then
             # Terjemahkan kegagalan jadi anotasi. Bila pola umum tidak
             # cocok (mis. diff fmt), tampilkan ekor log sebagai cadangan.
-            keluar=$(grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|^error|^warning: unused| --> |^Diff in" \
+            keluar=$(grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|error\[E[0-9]+\]|^error| --> |^Diff in" \
               /tmp/fmt.log /tmp/uji.log /tmp/clippy.log 2>/dev/null || true)
             if [ -n "$keluar" ]; then
               echo "$keluar" | head -n 200 | sed 's/^/::error::/'
