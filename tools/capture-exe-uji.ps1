@@ -174,12 +174,24 @@ function Ketik-KeJendela([IntPtr]$h, [string]$teks) {
   foreach ($p in $pasangan) {
     $vk = $p[0]; $shift = $p[1]
     $lp = Lparam-Key $vk
-    if ($shift) { $lps = Lparam-Key 0x10; [Win3]::PostMessage($h, 0x0100, [IntPtr]0x10, $lps) | Out-Null; Start-Sleep -Milliseconds 30 }
+    # Shift harus sudah diprosse frame SEBELUM key-down tiba (karakter
+    # besar/'@' dibaca dari is_key_down saat frame jalan). Frame llvmpipe
+    # bisa >100 ms — jeda shift dibuat lebar.
+    if ($shift) {
+      $lps = Lparam-Key 0x10
+      [Win3]::PostMessage($h, 0x0100, [IntPtr]0x10, $lps) | Out-Null
+      Start-Sleep -Milliseconds 300
+    }
     [Win3]::PostMessage($h, 0x0100, [IntPtr]$vk, $lp) | Out-Null
-    Start-Sleep -Milliseconds 45
+    Start-Sleep -Milliseconds 80
     [Win3]::PostMessage($h, 0x0101, [IntPtr]$vk, $lp) | Out-Null
-    Start-Sleep -Milliseconds 35
-    if ($shift) { [Win3]::PostMessage($h, 0x0101, [IntPtr]0x10, $lps) | Out-Null; Start-Sleep -Milliseconds 30 }
+    Start-Sleep -Milliseconds 60
+    if ($shift) {
+      [Win3]::PostMessage($h, 0x0101, [IntPtr]0x10, $lps) | Out-Null
+      Start-Sleep -Milliseconds 250
+    } else {
+      Start-Sleep -Milliseconds 30
+    }
   }
 }
 
@@ -283,6 +295,10 @@ switch ($Tahap) {
   Write-Host "::notice title=TAHAP::input login terkirim"
   Simpan-Jendela $h (Join-Path $KeluarDir 'exe-02-dasbor.png')
   Write-Host "::notice title=TAHAP::shot02 selesai"
+  # Angkat penanda [LMS] dari log EXE ke anotasi (login sukses/gagal).
+  Get-Content $exeOut -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match '\[LMS\]' } |
+    ForEach-Object { Write-Host "::notice title=EXE-LOG::$_" }
   $p.Refresh()
   $sesiPath = Join-Path $Kerja 'entrepreneur-world-sesi.txt'
   Write-Host "DIAG sesi=$(Test-Path $sesiPath) responding=$($p.Responding) exited=$($p.HasExited)"
@@ -300,6 +316,9 @@ switch ($Tahap) {
   $pidExe = [int]$st.exePid
   $h = Cari-Jendela $pidExe 30
   if ($h -eq [IntPtr]::Zero) { Write-Host "::error::jendela EXE tidak ditemukan"; exit 3 }
+  Get-Content (Join-Path $KeluarDir 'exe-stdout.log') -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match '\[LMS\]' } |
+    ForEach-Object { Write-Host "::notice title=EXE-LOG::$_" }
 
   # [MASUK DUNIA] lewat Enter di layar dasbor.
   Tekan-Tombol $h 0x0D
@@ -406,5 +425,12 @@ switch ($Tahap) {
 
 } catch {
   Write-Host "::error::TAHAP_GAGAL tahap=$Tahap pesan=$_ posisi=$($_.InvocationInfo.PositionMessage -replace "`n", ' | ')"
+  foreach ($f in 'exe-stdout.log', 'exe-stderr.log', 'exe2-stdout.log', 'exe2-stderr.log') {
+    $jp = Join-Path $KeluarDir $f
+    if (Test-Path $jp) {
+      Get-Content $jp -Tail 25 -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host "::error::LOG[$f] $_" }
+    }
+  }
   exit 1
 }
