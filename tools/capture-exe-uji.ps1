@@ -93,10 +93,18 @@ if (-not $sehat) { Write-Host "::error::server LMS tidak sehat"; exit 10 }
 
 # ---- 2) EXE: layar MASUK LMS ----
 $env:EW_MISI = 'ide-usaha' # deep-link: spawn dekat NPC misi timur
-$p = Start-Process -FilePath $Exe -WorkingDirectory $Kerja -PassThru
+$exeOut = Join-Path $KeluarDir 'exe-stdout.log'
+$exeErr = Join-Path $KeluarDir 'exe-stderr.log'
+$p = Start-Process -FilePath $Exe -WorkingDirectory $Kerja -PassThru `
+  -RedirectStandardOutput $exeOut -RedirectStandardError $exeErr
 Start-Sleep -Seconds $Tunggu
 $p.Refresh()
-if ($p.HasExited) { "EXE_EXITED=$($p.ExitCode)"; exit 2 }
+if ($p.HasExited) {
+  $err = (Get-Content $exeErr -Raw -ErrorAction SilentlyContinue)
+  $out = (Get-Content $exeOut -Raw -ErrorAction SilentlyContinue)
+  Write-Host "::error::EXE_EXITED=$($p.ExitCode) stderr=$err stdout=$out"
+  exit 2
+}
 $h = $p.MainWindowHandle
 if ($h -eq [IntPtr]::Zero) { "NO_WINDOW"; exit 3 }
 [Win3]::SetForegroundWindow($h) | Out-Null
@@ -171,10 +179,15 @@ if ($token) {
 # Tutup EXE, jalankan ulang: seed_awal memuat avatar server -> save.
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
-$p2 = Start-Process -FilePath $Exe -WorkingDirectory $Kerja -PassThru
+$p2 = Start-Process -FilePath $Exe -WorkingDirectory $Kerja -PassThru `
+  -RedirectStandardOutput (Join-Path $KeluarDir 'exe2-stdout.log') `
+  -RedirectStandardError (Join-Path $KeluarDir 'exe2-stderr.log')
 Start-Sleep -Seconds $Tunggu
 $p2.Refresh()
-if ($p2.HasExited) { $gagal += "EXE kedua keluar=$($p2.ExitCode)" }
+if ($p2.HasExited) {
+  $e2 = (Get-Content (Join-Path $KeluarDir 'exe2-stderr.log') -Raw -ErrorAction SilentlyContinue)
+  $gagal += "EXE kedua keluar=$($p2.ExitCode) stderr=$e2"
+}
 else {
   $h2 = $p2.MainWindowHandle
   if ($h2 -ne [IntPtr]::Zero) {
