@@ -339,5 +339,15 @@ try {
   matikanLms();
   statis.close();
 }
+if (lulus) {
+  console.log(
+    '::notice title=Unifikasi LULUS::login=' + hasil.namaAkun +
+    '; misi1=' + (hasil.misi1 && hasil.misi1.misi) + ' http=' + (hasil.misi1 && hasil.misi1.http) +
+    '; koin ' + hasil.koinAwal + ' -> ' + hasil.koinMisi1 + ' -> flush ' + hasil.koinSetelahFlush +
+    '; misi2offline=' + (hasil.misi2Offline && hasil.misi2Offline.misi) +
+    '; antre=' + JSON.stringify(hasil.antreOffline) +
+    '; avatar=' + hasil.avatarShell + ' iframe=' + ((hasil.iframeAvatar || '').includes('avatar=merah'))
+  );
+}
 console.log(lulus ? 'UNIFIKASI_LULUS' : 'UNIFIKASI_GAGAL');
 process.exit(lulus ? 0 : 1);
