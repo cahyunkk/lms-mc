@@ -47,17 +47,44 @@ public class Win3 {
 if (-not ("Win3" -as [type])) { Add-Type -TypeDefinition $src }
 
 function Simpan-Jendela([IntPtr]$h, [string]$keluar) {
-  $r = New-Object Win3+RECT
-  [Win3]::GetWindowRect($h, [ref]$r) | Out-Null
-  $w = $r.R - $r.L; $hh = $r.B - $r.T
-  $bmp = New-Object System.Drawing.Bitmap($w, $hh)
-  $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $hdc = $g.GetHdc()
-  [Win3]::PrintWindow($h, $hdc, 2) | Out-Null
-  $g.ReleaseHdc($hdc); $g.Dispose()
-  $bmp.Save($keluar, [System.Drawing.Imaging.ImageFormat]::Png)
-  $bmp.Dispose()
-  "SHOT=$(Split-Path $keluar -Leaf) BYTES=$((Get-Item $keluar).Length) SIZE=${w}x${hh}"
+  # PrintWindow mengirim WM_PRINT ke thread jendela — bila frame game
+  # lambat (llvmpipe) panggilan ini bisa menggantung; jalankan di job
+  # berbatas waktu supaya harness tidak pernah hang.
+  $job = Start-Job -ScriptBlock {
+    param($hwndRaw, $path)
+    $hwnd = [IntPtr]$hwndRaw
+    Add-Type -AssemblyName System.Drawing
+    $src = @"
+using System;
+using System.Runtime.InteropServices;
+public class WinShot {
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+}
+"@
+    if (-not ("WinShot" -as [type])) { Add-Type -TypeDefinition $src }
+    $r = New-Object WinShot+RECT
+    [WinShot]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+    $w = $r.R - $r.L; $hh = $r.B - $r.T
+    if ($w -le 0 -or $hh -le 0) { return "SHOT_GAGAL ukuran ${w}x${hh}" }
+    $bmp = New-Object System.Drawing.Bitmap($w, $hh)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $hdc = $g.GetHdc()
+    [WinShot]::PrintWindow($hwnd, $hdc, 2) | Out-Null
+    $g.ReleaseHdc($hdc); $g.Dispose()
+    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+    "SHOT=$(Split-Path $path -Leaf) BYTES=$((Get-Item $path).Length) SIZE=${w}x${hh}"
+  } -ArgumentList $h.ToInt64(), $keluar
+  if (Wait-Job -Job $job -Timeout 20) {
+    Receive-Job $job | ForEach-Object { Write-Host $_ }
+    Remove-Job $job -Force
+  } else {
+    Write-Host "::warning::shot timeout 20s (jendela lambat/tidak merespons): $(Split-Path $keluar -Leaf)"
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force
+  }
 }
 
 # miniquad membaca SCAN CODE dari HIWORD(lParam) (peta GLFW), bukan VK
@@ -182,11 +209,11 @@ Start-Sleep -Milliseconds 400
 Tekan-Tombol $h 0x0D   # ENTER -> MASUK
 Start-Sleep -Seconds 6 # login + dasbor (thread jaringan)
 Simpan-Jendela $h (Join-Path $KeluarDir 'exe-02-dasbor.png')
-# Anotasi diagnostik: penanda [LMS] dari dalam EXE + status file sesi.
+# Diagnostik ringan — jangan baca file stdout selama EXE hidup
+# (risiko sharing-violation / hang).
+$p.Refresh()
 $sesiPath = Join-Path $Kerja 'entrepreneur-world-sesi.txt'
-Write-Host "DIAG sesi=$(Test-Path $sesiPath)"
-$outSekarang = Get-Content $exeOut -Raw -ErrorAction SilentlyContinue
-if ($outSekarang) { $outSekarang -split "`n" | Where-Object { $_ -match '\[LMS\]' } | ForEach-Object { Write-Host "DIAG $_" } }
+Write-Host "DIAG sesi=$(Test-Path $sesiPath) responding=$($p.Responding) exited=$($p.HasExited)"
 
 # ---- 3) [MASUK DUNIA] lewat Enter di layar dasbor ----
 Tekan-Tombol $h 0x0D

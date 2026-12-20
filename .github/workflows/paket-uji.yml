@@ -132,7 +132,7 @@ jobs:
     name: uji EXE Windows (login LMS + misi + avatar)
     needs: [uji-dan-screenshot]
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Unduh paket dari run sumber
