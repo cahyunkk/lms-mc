@@ -68,6 +68,9 @@ function Simpan-Jendela([IntPtr]$h, [string]$keluar) {
   # PrintWindow mengirim WM_PRINT ke thread jendela — bila frame game
   # lambat (llvmpipe) panggilan ini bisa menggantung; jalankan di job
   # berbatas waktu supaya harness tidak pernah hang.
+  # Path harus ABSOLUT: working-directory job Start-Job = Documents,
+  # bukan workspace — path relatif ditulis ke lokasi yang salah.
+  $keluar = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($keluar)
   $job = Start-Job -ScriptBlock {
     param($hwndRaw, $path)
     $hwnd = [IntPtr]$hwndRaw
