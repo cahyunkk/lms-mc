@@ -12,9 +12,9 @@ import { spawn } from 'node:child_process';
 import {
   copyFileSync,
   createReadStream,
-  createWriteStream,
   existsSync,
   mkdirSync,
+  openSync,
   statSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -82,11 +82,12 @@ await new Promise((r) => statis.listen(shellPort, '0.0.0.0', r));
 // ---- server LMS (dikendalikan script untuk uji offline) ----
 let lms = null;
 function hidupkanLms() {
-  const log = createWriteStream('lms-unifikasi.log', { flags: 'a' });
+  // FD dibuka sinkron: spawn stdio butuh fd yang sudah terbuka
+  // (WriteStream async belum punya fd saat spawn dipanggil).
+  const fd = openSync('lms-unifikasi.log', 'a');
   const anak = spawn('./target/debug/lms-server', [], {
     env: { ...process.env, PORT: String(lmsPort), LMS_SEED_DEMO: '1' },
-    // Stream tulis = mode append ke lms-unifikasi.log (bukan 'append').
-    stdio: ['ignore', log, log],
+    stdio: ['ignore', fd, fd],
   });
   return anak;
 }
