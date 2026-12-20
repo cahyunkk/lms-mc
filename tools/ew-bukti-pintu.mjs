@@ -27,11 +27,15 @@ const { shot, keyDown, keyUp, tap, load, base, close } = await launch({
   windowSize: '1280,720',
 });
 
-const YAW = 1.9; // rad/dtk
-const DERAJAT_PER_MS = YAW / 57.2957795 / 1000;
+const YAW = 1.9; // rad/dtk (engine: sudut_target ±= 1.9 * dt)
+// rad/dtk → derajat/ms: kalikan 180/π, JANGAN bagi 57,3.
+// Rumus lama YAW/57.3/1000 salah 3283x → tahan Q/E ±45 menit dan
+// timeout CI membunuh proses (run 50606339217 & 50608373699).
+const DERAJAT_PER_MS = (YAW * 180) / Math.PI / 1000;
 
 async function tahan(code, keyName, ms) {
-  ms = Math.max(80, Math.round(ms));
+  // Batas 15 dtk/putaran; putaran sah terpanjang 180° ≈ 1,65 dtk.
+  ms = Math.min(15000, Math.max(80, Math.round(ms)));
   await keyDown(code, keyName);
   await sleep(ms);
   await keyUp(code, keyName);
