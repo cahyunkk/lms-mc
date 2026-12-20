@@ -39,7 +39,19 @@ jobs:
       - name: cargo fmt --check
         run: cargo fmt --check
       - name: cargo test --workspace
-        run: cargo test --workspace
+        # Log run terblokir dari sandbox pemantau: terjemahkan kegagalan
+        # jadi anotasi ::error:: supaya nama test + pesan assert terbaca
+        # lewat API check-run annotations.
+        run: |
+          set +e
+          cargo test --workspace 2>&1 | tee /tmp/uji.log
+          st=${PIPESTATUS[0]}
+          set -e
+          if [ "$st" -ne 0 ]; then
+            grep -E "\.\.\. FAILED|panicked at|assertion|left:|right:" /tmp/uji.log \
+              | head -n 40 | sed 's/^/::error::/'
+            exit "$st"
+          fi
       - name: cargo clippy --workspace --all-targets
         run: cargo clippy --workspace --all-targets
 
