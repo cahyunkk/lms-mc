@@ -148,16 +148,23 @@ function Tahan-Tombol([IntPtr]$h, [int]$vk, [int]$ms) {
 function Vks-DariTeks([string]$teks) {
   $hasil = @()
   foreach ($c in $teks.ToCharArray()) {
-    # VK huruf selalu 0x41..0x5A (huruf besar = kode ASCII-nya).
-    if ($c -ge 'A' -and $c -le 'Z') { $hasil += ,@([int][char]$c, $true) }
-    elseif ($c -ge 'a' -and $c -le 'z') { $hasil += ,@([int][char]$c - 0x20, $false) }
-    elseif ($c -ge '0' -and $c -le '9') { $hasil += ,@([int][char]$c, $false) }
-    elseif ($c -eq '@') { $hasil += ,@(0x32, $true) }   # shift+2
-    elseif ($c -eq '.') { $hasil += ,@(0xBE, $false) }
-    elseif ($c -eq '-') { $hasil += ,@(0xBD, $false) }
-    elseif ($c -eq '_') { $hasil += ,@(0xBD, $true) }   # shift+minus
-    elseif ($c -eq '/') { $hasil += ,@(0xBF, $false) }
-    elseif ($c -eq ':') { $hasil += ,@(0xBA, $true) }   # shift+semicolon
+    # VK huruf selalu 0x41..0x5A. Hitung angka dulu dalam variabel
+    # scalar (hindari jebakan precedence cast/koma pada ekspresi inline).
+    $s = [string]$c
+    $n = [int][char]$s
+    if ($s -cmatch '^[A-Z]$') {
+      $hasil += ,@($n, $true)
+    } elseif ($s -cmatch '^[a-z]$') {
+      $vk = $n - 32
+      $hasil += ,@($vk, $false)
+    } elseif ($s -cmatch '^[0-9]$') {
+      $hasil += ,@($n, $false)
+    } elseif ($s -eq '@') { $hasil += ,@(0x32, $true) }   # shift+2
+    elseif ($s -eq '.') { $hasil += ,@(0xBE, $false) }
+    elseif ($s -eq '-') { $hasil += ,@(0xBD, $false) }
+    elseif ($s -eq '_') { $hasil += ,@(0xBD, $true) }     # shift+minus
+    elseif ($s -eq '/') { $hasil += ,@(0xBF, $false) }
+    elseif ($s -eq ':') { $hasil += ,@(0xBA, $true) }     # shift+semicolon
   }
   ,($hasil)
 }
