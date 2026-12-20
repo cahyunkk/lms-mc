@@ -9,6 +9,7 @@ await mkdir(outDir, { recursive: true });
 const chrome = await startChrome({ devtoolsPort: 9333, windowSize: '1280,800' });
 const cdp = await connectCdp({ devtoolsPort: 9333, outDir });
 const hasil = {};
+let lulus = false;
 try {
   await cdp.load(base + '/', 1280, 800, false, 2500);
   hasil.beranda = await cdp.ev(`document.body.innerText.slice(0,200)`);
@@ -65,7 +66,18 @@ try {
   await cdp.shot('06-praktik-hp.png');
   hasil.hpOverflow = await cdp.ev(`document.documentElement.scrollWidth + 'x' + innerWidth`);
   console.log(JSON.stringify(hasil, null, 2));
+  // Gerbang lulus untuk CI: login sukses, WASM game benar-benar siap
+  // render, dan progres misi diterima server (pertama + duplikat idempoten).
+  const p1 = hasil.apiProgres?.pertama;
+  const dup = hasil.apiProgres?.duplikat;
+  lulus =
+    hasil.formLogin === 'submit' &&
+    hasil.wasmSiap === true &&
+    p1?.status === 200 &&
+    dup?.status === 200;
 } finally {
   cdp.close();
   await chrome.stop();
 }
+console.log(lulus ? 'E2E_LULUS' : 'E2E_GAGAL');
+process.exit(lulus ? 0 : 1);
