@@ -210,6 +210,7 @@ function Akhiri([int]$kode) {
 
 Write-Host "::notice title=TAHAP::mulai tahap $Tahap"
 
+try {
 switch ($Tahap) {
 
 # =========================== TAHAP login ===========================
@@ -231,6 +232,7 @@ switch ($Tahap) {
     } catch { Start-Sleep -Milliseconds 500 }
   }
   if (-not $sehat) { Write-Host "::error::server LMS tidak sehat"; exit 10 }
+  Write-Host "::notice title=TAHAP::server sehat"
 
   # ---- EXE: layar MASUK LMS ----
   $env:EW_MISI = 'ide-usaha' # deep-link: spawn dekat NPC misi timur
@@ -248,9 +250,11 @@ switch ($Tahap) {
   }
   $h = $p.MainWindowHandle
   if ($h -eq [IntPtr]::Zero) { Write-Host "::error::NO_WINDOW"; exit 3 }
+  Write-Host "::notice title=TAHAP::EXE hidup, jendela siap"
   [Win3]::SetForegroundWindow($h) | Out-Null
   Start-Sleep -Milliseconds 1500
   Simpan-Jendela $h (Join-Path $KeluarDir 'exe-01-masuk-lms.png')
+  Write-Host "::notice title=TAHAP::shot01 selesai"
 
   # Layar masuk: fokus awal = kata sandi; Tab -> server -> Tab -> email.
   # Input lewat PostMessage langsung ke hwnd — tanpa butuh foreground.
@@ -266,7 +270,9 @@ switch ($Tahap) {
   Start-Sleep -Milliseconds 400
   Tekan-Tombol $h 0x0D   # ENTER -> MASUK
   Start-Sleep -Seconds 6 # login + dasbor (thread jaringan)
+  Write-Host "::notice title=TAHAP::input login terkirim"
   Simpan-Jendela $h (Join-Path $KeluarDir 'exe-02-dasbor.png')
+  Write-Host "::notice title=TAHAP::shot02 selesai"
   $p.Refresh()
   $sesiPath = Join-Path $Kerja 'entrepreneur-world-sesi.txt'
   Write-Host "DIAG sesi=$(Test-Path $sesiPath) responding=$($p.Responding) exited=$($p.HasExited)"
@@ -386,4 +392,9 @@ switch ($Tahap) {
   Write-Host "::notice title=TAHAP::avatar selesai"
   Akhiri 0
 }
+}
+
+} catch {
+  Write-Host "::error::TAHAP_GAGAL tahap=$Tahap pesan=$_ posisi=$($_.InvocationInfo.PositionMessage -replace "`n", ' | ')"
+  exit 1
 }
