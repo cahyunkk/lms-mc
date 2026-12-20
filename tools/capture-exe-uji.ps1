@@ -324,6 +324,9 @@ switch ($Tahap) {
   Tekan-Tombol $h 0x0D
   Start-Sleep -Seconds 8 # init dunia voxel
   Simpan-Jendela $h (Join-Path $KeluarDir 'exe-03-dunia.png')
+  Get-Content (Join-Path $KeluarDir 'exe-stdout.log') -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match '\[LMS\]' } |
+    ForEach-Object { Write-Host "::notice title=EXE-DUNIA::$_" }
 
   # Misi Ide Usaha: putar timur (Q ~90 derajat), maju (W), F interaksi.
   # Spawn ?misi=ide-usaha di (4,0,5); NPC di (7,0,5) — 3 m timur.
@@ -337,6 +340,10 @@ switch ($Tahap) {
     $misiselesai = (Baca-Simpanan $Kerja) -contains 'misi0=1'
   }
   Simpan-Jendela $h (Join-Path $KeluarDir 'exe-04-misi-selesai.png')
+  Write-Host "::notice title=SAVE::$( (Baca-Simpanan $Kerja) -join ' ; ' )"
+  Get-Content (Join-Path $KeluarDir 'exe-stdout.log') -Tail 30 -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match '\[LMS\]' } |
+    ForEach-Object { Write-Host "::notice title=EXE-MISI::$_" }
   if (-not $misiselesai) { Tambah-Gagal 'misi ide-usaha tidak tercatat di save (misi0=1)' }
   $st = Baca-State
   $st | Add-Member -NotePropertyName misiselesai -NotePropertyValue $misiselesai -Force

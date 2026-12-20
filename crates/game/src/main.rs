@@ -5116,7 +5116,7 @@ async fn main() {
         nomor_frame += 1;
         let dt_mentah = get_frame_time();
         #[cfg(not(target_arch = "wasm32"))]
-        if nomor_frame % 600 == 0 {
+        if nomor_frame % 120 == 0 {
             println!("[LMS] frame={nomor_frame} dt={dt_mentah:.3}");
         }
         // Dt animasi selalu jalan (ter-clamp maks 0,05 dtk) walau
