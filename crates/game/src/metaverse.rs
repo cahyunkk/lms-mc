@@ -521,6 +521,8 @@ pub struct Metaverse {
     gerak_antre: Option<(f32, f32, f32, f32, u8)>,
     terakhir_kirim: f64,
     pub pernah_kirim_gerak: bool,
+    /// Posisi spawn dari server sudah dipakai sekali (awal sesi saja).
+    pub spawn_diterapkan: bool,
 
     // Opsi tampilan (disimpan lokal; 0=normal,1=jauh,2=mati utk render).
     pub sembunyi_nama: bool,
@@ -557,6 +559,7 @@ impl Metaverse {
             gerak_antre: None,
             terakhir_kirim: 0.0,
             pernah_kirim_gerak: false,
+            spawn_diterapkan: false,
             sembunyi_nama: false,
             bisu_chat: false,
             pemain_render: 0,
