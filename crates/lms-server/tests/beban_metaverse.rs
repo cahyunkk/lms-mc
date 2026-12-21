@@ -364,9 +364,13 @@ fn beban_20_klien_dunia_bersama() {
          min={jumlah_r_min} total={jumlah_r_total} dalam {durasi_broadcast:.2?}"
     );
     for (i, (p, t, n)) in r_waktu.iter().enumerate() {
-        println!(
-            "catatan: klien{i} terima {n} frame; R pertama={p:?} terakhir={t:?}"
-        );
+        println!("catatan: klien{i} terima {n} frame; R pertama={p:?} terakhir={t:?}");
+    }
+    // Jejak server: kapan tiap G diproses & berapa penerima.
+    if let Ok(log) = std::fs::read_to_string(db.with_extension("log")) {
+        for baris in log.lines().filter(|b| b.starts_with("gerak:")) {
+            println!("catatan: server {baris}");
+        }
     }
     assert!(
         jumlah_r_min >= JUMLAH - 5,
