@@ -51,14 +51,26 @@ jobs:
           cargo clippy --workspace --all-targets 2>&1 | tee /tmp/clippy.log
           c=${PIPESTATUS[0]}
           if [ "$f" != 0 ] || [ "$st" != 0 ] || [ "$c" != 0 ]; then
-            # Terjemahkan kegagalan jadi anotasi. Bila pola umum tidak
-            # cocok (mis. diff fmt), tampilkan ekor log sebagai cadangan.
-            keluar=$(grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|error\[E[0-9]+\]|^error| --> |^Diff in" \
-              /tmp/fmt.log /tmp/uji.log /tmp/clippy.log 2>/dev/null || true)
+            # fmt: terapkan cargo fmt lalu tiap hunk diff jadi SATU anotasi
+            # padat (batas anotasi GitHub per job kecil — lokasi + isi hunk
+            # muat dalam satu baris).
+            if [ "$f" != 0 ]; then
+              cargo fmt
+              git diff -U0 -- '*.rs' | awk '
+                /^diff --git/ { f = $3; sub(/^b\//, "", f) }
+                /^@@/ { if (h != "") print h; h = f " " $0; next }
+                /^[-+][^-+]/ { h = h " || " $0 }
+                END { if (h != "") print h }' |
+                head -n 15 | sed 's/^/::error::FMT /'
+              git checkout -- . 2>/dev/null || true
+            fi
+            # test / clippy: pola umum gagal + ekor log cadangan.
+            keluar=$(grep -E -A6 "\.\.\. FAILED|panicked at|assertion|left:|right:|error\[E[0-9]+\]|^error| --> " \
+              /tmp/uji.log /tmp/clippy.log 2>/dev/null || true)
             if [ -n "$keluar" ]; then
-              echo "$keluar" | head -n 200 | sed 's/^/::error::/'
-            else
-              for lg in fmt uji clippy; do
+              echo "$keluar" | head -n 200 | sed 's/^/::error::'
+            elif [ "$st" != 0 ] || [ "$c" != 0 ]; then
+              for lg in uji clippy; do
                 tail -n 40 /tmp/$lg.log 2>/dev/null | sed "s/^/::error::[$lg] /"
               done
             fi

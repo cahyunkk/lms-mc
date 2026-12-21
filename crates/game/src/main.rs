@@ -5548,8 +5548,7 @@ async fn main() {
             }
             skin_status_terakhir = status_js;
         }
-        if (is_key_pressed(KeyCode::B) || is_key_pressed(KeyCode::Tab))
-            && !metaverse.chat_terbuka
+        if (is_key_pressed(KeyCode::B) || is_key_pressed(KeyCode::Tab)) && !metaverse.chat_terbuka
             || (!klik_dalam_panel && klik_di(tombol_usaha))
         {
             klik_terpakai = klik_di(tombol_usaha);
