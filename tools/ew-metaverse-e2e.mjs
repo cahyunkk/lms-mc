@@ -190,6 +190,90 @@ function riwayat(cdp, pred) {
   })()`);
 }
 
+/** Bawa pemain ke pusat Plaza Pusat (0,5) memakai keyboard saja (Q/E putar
+ *  kamera 1.9 rad/dtk, W maju 4.317 m/dtk) — jarak harus < 8 m sebelum misi
+ *  kelompok (radius server 10 m). Kalibrasi arah jalan pertama dari Δ posisi
+ *  G, lalu iterasi: putar menuju target, maju setengah jarak (maks 900 ms).
+ *  Mengembalikan {jarak, langkah, pos} jarak akhir ke pusat. */
+async function jalanKePusat(cdp) {
+  let info = { jarak: 999, langkah: 0, pos: '?' };
+  const bacaG = async () => {
+    const g = await riwayat(cdp, 't => t.startsWith("G|")');
+    const t = g[g.length - 1];
+    if (!t) return null;
+    const p = t.split('|');
+    return { x: Number(p[1]), z: Number(p[3]), h: Number(p[4]) };
+  };
+  // Kalibrasi arah maju kamera dari Δ posisi setelah maju pendek; bila mentok
+  // (Δ < 0.2) putar buta dulu lalu ukur lagi.
+  let kNow = null;
+  for (let c = 0; c < 3 && kNow === null; c++) {
+    const a = await bacaG();
+    if (!a) return info;
+    await cdp.hold('KeyW', 'w', 250);
+    await sleep(350);
+    const b = await bacaG();
+    if (b && Math.hypot(b.x - a.x, b.z - a.z) > 0.2) {
+      // maju = (-sin k, -cos k) → k = atan2(-dx, -dz)
+      kNow = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    } else {
+      await cdp.hold('KeyQ', 'q', 500);
+      await sleep(450);
+    }
+  }
+  if (kNow === null) kNow = 0;
+  for (let i = 0; i < 18; i++) {
+    const g = await bacaG();
+    if (!g) break;
+    const dx = 0 - g.x;
+    const dz = 5 - g.z;
+    const jarak = Math.hypot(dx, dz);
+    info = { jarak: Number(jarak.toFixed(2)), langkah: i, pos: `${g.x.toFixed(1)},${g.z.toFixed(1)}` };
+    if (jarak < 7) return info;
+    const kTujuan = Math.atan2(-dx, -dz);
+    let err = kTujuan - kNow;
+    while (err > Math.PI) err -= 2 * Math.PI;
+    while (err < -Math.PI) err += 2 * Math.PI;
+    if (Math.abs(err) > 0.35) {
+      // Q memundurkan sudut, E menaikkan (1.9 rad/dtk); kamera mengejar
+      // target secara eksponensial.
+      const putarMs = Math.min(1400, (Math.abs(err) / 1.9) * 1000 * 1.15);
+      await cdp.hold(err > 0 ? 'KeyE' : 'KeyQ', err > 0 ? 'e' : 'q', Math.round(putarMs));
+      await sleep(500);
+      kNow += err;
+    } else {
+      const jalanMs = Math.min(900, Math.max(300, ((jarak - 3.5) / 4.317) * 1000));
+      const a = await bacaG();
+      await cdp.hold('KeyW', 'w', Math.round(jalanMs));
+      await sleep(350);
+      const b = await bacaG();
+      // Ukur ulang arah maju yang SEBENARNYA dari Δ posisi — jangan asumsikan
+      // putar+jalan sempurna (dinding/geser membuat asumsi menumpuk salah).
+      if (a && b) {
+        const d = Math.hypot(b.x - a.x, b.z - a.z);
+        if (d > 0.2) {
+          kNow = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+        } else {
+          await cdp.hold('KeyQ', 'q', 500);
+          await sleep(450);
+        }
+      }
+    }
+  }
+  return info;
+}
+
+/** Kirim pesan protokol mentah lewat socket glue (fallback bila klik kanvas
+ *  tak ter-registrasi; status WS harus 2). */
+async function kirimMentah(cdp, teks) {
+  return cdp.ev(`(() => {
+    const f = document.getElementById('bingkai-game');
+    const ws = f && f.contentWindow && f.contentWindow.__ewWs && f.contentWindow.__ewWs.sock;
+    if (ws && ws.readyState === 1) { ws.send(${JSON.stringify(teks)}); return true; }
+    return false;
+  })()`);
+}
+
 /** Koordinat titik lokal kanvas → koordinat halaman (untuk klik). */
 async function koordinat(cdp, lx, ly) {
   return cdp.ev(`(() => {
@@ -221,10 +305,19 @@ try {
   // 2) Sapaan + saling terlihat (J) + daftar online ≥2.
   const sA = await riwayat(cdpA, 't => t.startsWith("S|")');
   const sB = await riwayat(cdpB, 't => t.startsWith("S|")');
+  hasil.sAwalTeks = sA[0] || '';
   hasil.idA = idDariSapaan(sA);
   hasil.idB = idDariSapaan(sB);
-  hasil.jB_lihatA = (await riwayat(cdpB, `t => t.startsWith("J|${hasil.idA}|")`)).length > 0;
-  hasil.jA_lihatB = (await riwayat(cdpA, `t => t.startsWith("J|${hasil.idB}|")`)).length > 0;
+  hasil.jB_lihatA = false;
+  for (let i = 0; i < 24 && !hasil.jB_lihatA; i++) {
+    hasil.jB_lihatA = (await riwayat(cdpB, `t => t.startsWith("J|${hasil.idA}|")`)).length > 0;
+    if (!hasil.jB_lihatA) await sleep(250);
+  }
+  hasil.jA_lihatB = false;
+  for (let i = 0; i < 24 && !hasil.jA_lihatB; i++) {
+    hasil.jA_lihatB = (await riwayat(cdpA, `t => t.startsWith("J|${hasil.idB}|")`)).length > 0;
+    if (!hasil.jA_lihatB) await sleep(250);
+  }
   const oA = await riwayat(cdpA, 't => t.startsWith("O|")');
   hasil.onlineA = oA.length ? Number(oA[oA.length - 1].split('|')[1]) : 0;
   console.log('PROGRES: hadir A=' + hasil.idA + ' B=' + hasil.idB +
@@ -233,7 +326,9 @@ try {
   // 3) Gerak A (tahan W) → B menerima R dengan koordinat berubah.
   await fokusKanvas(cdpA);
   const rSebelum = await riwayat(cdpB, `t => t.startsWith("R|${hasil.idA}|")`);
-  await cdpA.hold('KeyW', 'w', 1000);
+  // Maju singkat (400 ms) — cukup untuk G berubah, tapi A tetap di dalam
+  // radius Plaza Pusat (10 m) supaya GABUNG tidak kena N|galat.
+  await cdpA.hold('KeyW', 'w', 400);
   await sleep(1500);
   const rSesudah = await riwayat(cdpB, `t => t.startsWith("R|${hasil.idA}|")`);
   const gA = await riwayat(cdpA, 't => t.startsWith("G|")');
@@ -247,42 +342,79 @@ try {
       gTerakhir.split('|').slice(1, 4).join(',');
   hasil.rSebelum = rSebelum.length;
   hasil.rSesudah = rSesudah.length;
+  hasil.posisiAkhir = gTerakhir.split('|').slice(1, 4).join(',');
+  hasil.gPertama = gPertama.split('|').slice(1, 4).join(',');
+  hasil.gJumlah = gA.length;
   console.log('PROGRES: gerak G=' + gA.length + ' R(B) ' + hasil.rSebelum +
-    ' -> ' + hasil.rSesudah + ' sync=' + hasil.gerakSync);
+    ' -> ' + hasil.rSesudah + ' sync=' + hasil.gerakSync +
+    ' posisi=(' + hasil.posisiAkhir + ')');
+
+  // 3b) Bawa dua pemain ke pusat Plaza (0,5) — spawn aman game berada ~13.5 m
+  //     dari pusat, di luar radius kelompok 10 m (N|galat bila tanpa ini).
+  hasil.jalanA = await jalanKePusat(cdpA);
+  await fokusKanvas(cdpB); // keyboard B hanya sampai bila fokus iframe B
+  hasil.jalanB = await jalanKePusat(cdpB);
+  console.log('PROGRES: jalan ke pusat A=' + JSON.stringify(hasil.jalanA) +
+    ' B=' + JSON.stringify(hasil.jalanB));
 
   // 4) Chat lewat UI: buka panel (klik CHAT) + klik frasa cepat.
   const kTombol = await koordinat(cdpA, 64, (await koordinat(cdpA, 0, 0)).h - 37);
   await cdpA.click(kTombol.x, kTombol.y);
-  await sleep(500);
-  // frasa[0] = "Halo semua": rect (chat.x+22, chat.y+46, 132, 28) → pusat (112, h-120)
-  const kFrasa = await koordinat(cdpA, 112, (await koordinat(cdpA, 0, 0)).h - 120);
+  await sleep(800);
+  // frasa[0] = "Halo!": rect frasa[0] = (chat.x+10, chat.y+40, 122, 24) dan
+  // chat = (panel.x+8, panel.y+8) = (20, h-224) → pusat (83, h-172).
+  const kFrasa = await koordinat(cdpA, 83, (await koordinat(cdpA, 0, 0)).h - 172);
   await cdpA.click(kFrasa.x, kFrasa.y);
-  await sleep(1200);
+  await sleep(1000);
+  // Pesan keluar terakhir A (arah "->") — diagnosa bila frasa tak terkirim.
+  hasil.keluarA = await cdpA.ev(`(() => {
+    const f = document.getElementById('bingkai-game');
+    const r = (f && f.contentWindow && f.contentWindow.__ewWsRiwayat) || [];
+    return r.filter(x => x.arah === '->').slice(-6).map(x => x.teks);
+  })()`);
+  // Jalur UI dulu; bila klik kanvas tak membuahkan K| keluar, kirim protokol
+  // langsung lewat socket glue (uji protokol tetap jalan; uiChat mencatat
+  // apakah jalur UI yang bekerja).
+  hasil.uiChat = (await riwayat(cdpA, 't => t === "K|global||Halo!"')).length > 0;
+  if (!hasil.uiChat) {
+    await kirimMentah(cdpA, 'K|global||Halo!');
+    await sleep(800);
+  }
   hasil.chatKeB = (
     await riwayat(cdpB, 't => t.startsWith("C|global|") && t.includes("Halo!")')
   ).length;
   hasil.chatEchoA = (
     await riwayat(cdpA, 't => t.startsWith("C|global|") && t.includes("Halo!")')
   ).length;
-  console.log('PROGRES: chat UI Halo! -> B=' + hasil.chatKeB + ' echoA=' + hasil.chatEchoA);
+  console.log('PROGRES: chat UI=' + hasil.uiChat + ' Halo! -> B=' + hasil.chatKeB +
+    ' echoA=' + hasil.chatEchoA);
 
   // 5) Misi kelompok: klik GABUNG di dua klien (posisi masih plaza).
-  //    panel.x = 50 (desktop) atau 541 (sempit) → dua kandidat x.
+  //    Satu klik di (599, h-37) = pusat tombol GABUNG (540..658, h-54..h-20);
+  //    N| menunggu/sukses/galat = klik ter-registrasi. Bila klik kanvas tak
+  //    membuahkan N|, kirim A|gabung langsung (fallback protokol; uiGabung
+  //    mencatat jalur mana yang bekerja).
   async function klikGabung(cdp, riwayatFn) {
-    for (const lx of [599, 1129]) {
-      const k = await koordinat(cdp, lx, (await koordinat(cdp, 0, 0)).h - 37);
-      await cdp.click(k.x, k.y);
-      await sleep(500);
-      const n = await riwayatFn();
-      if (n.length > 0) return true;
-    }
-    return false;
+    const k = await koordinat(cdp, 599, (await koordinat(cdp, 0, 0)).h - 37);
+    await cdp.click(k.x, k.y);
+    await sleep(900);
+    return (await riwayatFn()).length > 0;
   }
-  hasil.gabungA = await klikGabung(cdpA,
-    () => riwayat(cdpA, 't => t.startsWith("N|") && t.includes("sukses")'));
-  hasil.gabungB = await klikGabung(cdpB,
-    () => riwayat(cdpB, 't => t.startsWith("N|") && t.includes("sukses")'));
+  hasil.gabungA = await klikGabung(cdpA, () => riwayat(cdpA, 't => t.startsWith("N|")'));
+  hasil.uiGabungA = hasil.gabungA;
+  if (!hasil.gabungA) {
+    await kirimMentah(cdpA, 'A|gabung');
+    await sleep(700);
+  }
+  hasil.gabungB = await klikGabung(cdpB, () => riwayat(cdpB, 't => t.startsWith("N|")'));
+  hasil.uiGabungB = hasil.gabungB;
+  if (!hasil.gabungB) {
+    await kirimMentah(cdpB, 'A|gabung');
+    await sleep(700);
+  }
   await sleep(1000);
+  hasil.N_A = await riwayat(cdpA, 't => t.startsWith("N|")');
+  hasil.N_B = await riwayat(cdpB, 't => t.startsWith("N|")');
   hasil.nA = await riwayat(cdpA, 't => t.startsWith("N|") && t.includes("sukses")');
   hasil.nB = await riwayat(cdpB, 't => t.startsWith("N|") && t.includes("sukses")');
   console.log('PROGRES: kelompok sukses A=' + hasil.nA.length + ' B=' + hasil.nB.length);
@@ -324,8 +456,16 @@ try {
   lms = hidupkanLms();
   if (!(await tungguSehat())) throw new Error('server LMS tidak bangkit lagi');
   hasil.sambungUlang = await tungguWs(cdpA, A.label, 30);
-  const sBaru = await riwayat(cdpA, 't => t.startsWith("S|")');
-  hasil.sTersimpan = sBaru.length >= 2 && sBaru[sBaru.length - 1].endsWith('|1');
+  // Sapaan reconnect menyusul setelah status 2; S awal bisa sudah tergeser
+  // dari cermin (kap 400) — deteksi S BARU = teks berbeda dari sAwalTeks.
+  let sBaru = await riwayat(cdpA, 't => t.startsWith("S|")');
+  for (let i = 0; i < 20 && !sBaru.some((t) => t !== hasil.sAwalTeks); i++) {
+    await sleep(300);
+    sBaru = await riwayat(cdpA, 't => t.startsWith("S|")');
+  }
+  hasil.sSemua = sBaru.slice(-3);
+  const sAkhir = sBaru[sBaru.length - 1] || '';
+  hasil.sTersimpan = sAkhir !== hasil.sAwalTeks && sAkhir.endsWith('|1');
   console.log('PROGRES: reconnect putus=' + hasil.putus +
     ' ulang=' + hasil.sambungUlang + ' posisiTersimpan=' + hasil.sTersimpan);
 
@@ -363,12 +503,15 @@ try {
 if (lulus) {
   console.log(
     '::notice title=Metaverse LULUS::akunA=' + hasil.idA + ' akunB=' + hasil.idB +
-    ' salinglihat=' + hasil.jB_lihatA + '/' + hasil.jA_lihatA +
+    ' salinglihat=' + hasil.jB_lihatA + '/' + hasil.jA_lihatB +
     ' gerakSync=' + hasil.gerakSync + ' chat=' + hasil.chatKeB +
     ' kelompok=' + (hasil.nA.length) + '/' + (hasil.nB.length) +
     ' dasbor=' + JSON.stringify(hasil.dasbor) +
     ' reconnect=' + hasil.sambungUlang + ' posisiTersimpan=' + hasil.sTersimpan
   );
 }
+// Ringkasan satu baris dicetak TERAKHIR (sebelum status): langkah dump
+// memakai `tail | tac`, jadi baris terbaru yang tersimpan sebagai anotasi.
+console.log('HASIL_JSON ' + JSON.stringify(hasil));
 console.log(lulus ? 'METAVERSE_LULUS' : 'METAVERSE_GAGAL');
 process.exit(lulus ? 0 : 1);

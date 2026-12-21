@@ -5159,10 +5159,16 @@ async fn main() {
             kecepatan_y = 0.0;
         }
         if let Some((sx, sy, sz)) = metaverse.ambil_posisi_server() {
-            if !metaverse.pernah_kirim_gerak {
-                // Posisi terakhir dipulihkan hanya saat awal sesi.
+            // Pakai posisi server sekali di awal sesi (latch spawn_diterapkan
+            // — jangan andalkan pernah_kirim_gerak: G pertama bisa keluar
+            // sebelum S sampai, lalu spawn pusat plaza terlewat). Fresh join
+            // (tanpa simpanan) juga memakai spawn server agar titik klien =
+            // titik server; deep-link ?misi tetap memakai spawn misi.
+            if !metaverse.spawn_diterapkan && (metaverse.ada_posisi_server || misi_aktif.is_none())
+            {
                 pemain = vec3(sx, sy, sz);
                 kamera_halus = None;
+                metaverse.spawn_diterapkan = true;
             }
         }
         // Papan ketik chat: Enter buka/kirim, Esc tutup, Tab saluran.

@@ -467,7 +467,15 @@ async fn sesi_dunia(state: AppState, socket: WebSocket, pengguna: Pengguna) {
         escape(&nama_distrik)
     ));
     // Pemain sekitar (untuk avatar yang sudah ada).
-    for (id_lain, (nama, x, y, z, h, a)) in sekitar(&state, pengguna.id, distrik_saya, ruang_saya) {
+    let sekitar_awal = sekitar(&state, pengguna.id, distrik_saya, ruang_saya);
+    println!(
+        "gabung-ws: id={} distrik={} ruang={} sekitar={}",
+        pengguna.id,
+        distrik_saya,
+        ruang_saya,
+        sekitar_awal.len()
+    );
+    for (id_lain, (nama, x, y, z, h, a)) in sekitar_awal {
         let _ = tx.send(format!(
             "J|{}|{}|{}|{}|{}|{}|{}",
             id_lain,
@@ -702,11 +710,15 @@ fn gerak(state: &AppState, id: i64, x: f32, y: f32, z: f32, heading: f32, anim: 
 
     let pesan_gerak = format!("R|{}|{}|{}|{}|{}|{}", id, x, y, z, heading, anim);
     let lingkar_lama = hub.lingkar_tx(id, distrik_lama, ruang_lama);
-    println!(
-        "gerak: id={id} ruang={ruang_lama} penerima={} t_ms={}",
-        lingkar_lama.len(),
-        epoch_ms()
-    );
+    // Log gerak hanya bila LMS_LOG_GERAK=1 — uji beban membaca t_ms dari
+    // baris ini untuk assert span broadcast; default mati (produksi tenang).
+    if std::env::var("LMS_LOG_GERAK").as_deref() == Ok("1") {
+        println!(
+            "gerak: id={id} ruang={ruang_lama} penerima={} t_ms={}",
+            lingkar_lama.len(),
+            epoch_ms()
+        );
+    }
     kirim_banyak(&lingkar_lama, &pesan_gerak);
 
     // Pindah distrik? (ruang baru bila instance penuh)
@@ -742,6 +754,27 @@ fn gerak(state: &AppState, id: i64, x: f32, y: f32, z: f32, heading: f32, anim: 
                 anim
             ),
         );
+        // Anggota distrik baru → pemain yang pindah: tanpa ini pemain tak
+        // pernah menerima J untuk yang sudah ada di sana (avatar hilang
+        // selamanya sampai saling menyentuh distrik lagi).
+        let anggota_baru: Vec<(i64, String, f32, f32, f32, f32, u8)> = hub
+            .pemain
+            .iter()
+            .filter(|(pid, p)| **pid != id && p.distrik == distrik_baru && p.ruang == ruang_baru)
+            .map(|(pid, p)| (*pid, p.nama.clone(), p.x, p.y, p.z, p.heading, p.anim))
+            .collect();
+        for (id_lain, nama_lain, x_lain, y_lain, z_lain, h_lain, a_lain) in anggota_baru {
+            let _ = tx_saya.send(format!(
+                "J|{}|{}|{}|{}|{}|{}|{}",
+                id_lain,
+                escape(&nama_lain),
+                x_lain,
+                y_lain,
+                z_lain,
+                h_lain,
+                a_lain
+            ));
+        }
     }
 }
 
@@ -1047,6 +1080,10 @@ fn kelompok_gabung(state: &AppState, id: i64) {
         }
         (tx_saya, dekat_saya, peserta)
     };
+    println!(
+        "kelompok: id={id} dekat={dekat_plaza_saya} peserta={}",
+        peserta.len()
+    );
 
     if !dekat_plaza_saya {
         let _ = tx_saya.send(
