@@ -710,11 +710,6 @@ fn gerak(state: &AppState, id: i64, x: f32, y: f32, z: f32, heading: f32, anim: 
 
     let pesan_gerak = format!("R|{}|{}|{}|{}|{}|{}", id, x, y, z, heading, anim);
     let lingkar_lama = hub.lingkar_tx(id, distrik_lama, ruang_lama);
-    println!(
-        "gerak: id={id} ruang={ruang_lama} penerima={} t_ms={}",
-        lingkar_lama.len(),
-        epoch_ms()
-    );
     kirim_banyak(&lingkar_lama, &pesan_gerak);
 
     // Pindah distrik? (ruang baru bila instance penuh)

@@ -503,7 +503,7 @@ try {
 if (lulus) {
   console.log(
     '::notice title=Metaverse LULUS::akunA=' + hasil.idA + ' akunB=' + hasil.idB +
-    ' salinglihat=' + hasil.jB_lihatA + '/' + hasil.jA_lihatA +
+    ' salinglihat=' + hasil.jB_lihatA + '/' + hasil.jA_lihatB +
     ' gerakSync=' + hasil.gerakSync + ' chat=' + hasil.chatKeB +
     ' kelompok=' + (hasil.nA.length) + '/' + (hasil.nB.length) +
     ' dasbor=' + JSON.stringify(hasil.dasbor) +
