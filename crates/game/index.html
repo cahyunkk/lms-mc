@@ -912,6 +912,95 @@ miniquad_add_plugin({register_plugin: function(io) {
   io.env.ew_simpan_avatar = function(warna, aksesori, topi) {
     ewSimpanAvatar(warna, aksesori, topi);
   };
+  // --- Dunia bersama multiplayer (metaverse): WebSocket ke /ws ---
+  // Transport web/APK: browser membuat koneksi; token dibaca dari
+  // localStorage namespace pengguna (sama dengan ewApiFetch), basis
+  // URL dari ?api= / localStorage ew-server (proxy APK) / origin.
+  var ewWs = {sock: null, antre: [], status: 0};
+  // Cermin untuk uji e2e: status + riwayat pesan masuk/keluar.
+  window.__ewWs = ewWs;
+  window.__ewWsRiwayat = [];
+  function ewWsCatat(arah, teks) {
+    window.__ewWsRiwayat.push({arah: arah, teks: teks, t: Date.now()});
+    if (window.__ewWsRiwayat.length > 400) { window.__ewWsRiwayat.shift(); }
+  }
+  function ewWsUrl() {
+    if (EW_API_BASE) {
+      return EW_API_BASE.replace(/^http/, "ws") + "/ws";
+    }
+    try {
+      var s = window.localStorage.getItem("ew-server");
+      if (s && /^https?:\/\//.test(s)) {
+        return s.replace(/\/+$/, "").replace(/^http/, "ws") + "/ws";
+      }
+    } catch (e) {}
+    var protokol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return protokol + "//" + window.location.host + "/ws";
+  }
+  io.env.ew_ws_buka = function() {
+    try {
+      if (ewWs.sock && (ewWs.status === 1 || ewWs.status === 2)) { return 0; }
+      var token = ewToken();
+      if (!token) { ewWs.status = -1; return -1; }
+      var ws = new WebSocket(ewWsUrl() + "?token=" + encodeURIComponent(token));
+      ewWs.sock = ws;
+      ewWs.status = 1;
+      ewWs.antre = [];
+      ws.onopen = function() { if (ewWs.sock === ws) { ewWs.status = 2; } };
+      ws.onmessage = function(ev) {
+        var teks = String(ev.data);
+        ewWsCatat("<-", teks);
+        ewWs.antre.push(teks);
+        if (ewWs.antre.length > 500) { ewWs.antre.shift(); }
+      };
+      ws.onclose = function() {
+        if (ewWs.sock === ws) { ewWs.sock = null; ewWs.status = 0; }
+      };
+      ws.onerror = function() { if (ewWs.sock === ws) { ewWs.status = -1; } };
+      return 0;
+    } catch (e) { ewWs.status = -1; return -1; }
+  };
+  io.env.ew_ws_status = function() { return ewWs.status | 0; };
+  io.env.ew_ws_kirim = function(ptr, panjang) {
+    if (!ewWs.sock || ewWs.status !== 2 || typeof wasm_memory === "undefined") { return; }
+    var teks = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, ptr, panjang));
+    try { ewWs.sock.send(teks); } catch (e) {}
+    ewWsCatat("->", teks);
+  };
+  io.env.ew_ws_ukuran = function() {
+    if (!ewWs.antre.length) { return -1; }
+    try { return new TextEncoder().encode(ewWs.antre[0]).length; }
+    catch (e) { return -1; }
+  };
+  io.env.ew_ws_baca = function(tujuan, kap) {
+    if (!ewWs.antre.length || typeof wasm_memory === "undefined") { return -1; }
+    var bytes = new TextEncoder().encode(ewWs.antre[0]);
+    var n = Math.min(kap | 0, bytes.length);
+    if (n <= 0) { return -1; }
+    new Uint8Array(wasm_memory.buffer, tujuan, n).set(bytes.subarray(0, n));
+    if (n >= bytes.length) { ewWs.antre.shift(); }
+    else { ewWs.antre[0] = new TextDecoder().decode(bytes.subarray(n)); }
+    return n;
+  };
+  io.env.ew_ws_tutup = function() {
+    try { if (ewWs.sock) { ewWs.sock.close(); } } catch (e) {}
+    ewWs.sock = null;
+    ewWs.status = 0;
+  };
+  // Opsi tampilan metaverse: [sembunyi nama, chat bisu, render pemain].
+  io.env.ew_muat_mv = function(indeks) {
+    try {
+      var d = JSON.parse(window.localStorage.getItem("ew-metaverse") || "null");
+      if (d && typeof d[indeks] === "number") { return d[indeks] | 0; }
+    } catch (e) {}
+    return -99999;
+  };
+  io.env.ew_simpan_mv = function(a, b, c) {
+    try {
+      window.localStorage.setItem("ew-metaverse",
+        JSON.stringify([a | 0, b | 0, c | 0]));
+    } catch (e) {}
+  };
 }});
 // Bootstrap dengan loading/error/retry yang jelas (bukan layar hitam).
 // Overlay HANYA hilang setelah ekspor WASM benar-benar ada (game mulai);

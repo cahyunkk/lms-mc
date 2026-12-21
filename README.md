@@ -59,6 +59,25 @@ eksplisit): `siswa@mulaiusaha.id / siswa123`,
 `admin@mulaiusaha.id / admin123`. Di produksi akun demo tidak dibuat
 dan petunjuk demo tidak tampil di halaman masuk.
 
+## Dunia bersama multiplayer (metaverse)
+
+Pemain login memakai **akun LMS yang sama** lalu masuk kota virtual
+yang sama: avatar bergerak realtime, nama di atas avatar, chat
+global/distrik/bisik, emote, misi kelompok (+reward masuk akun
+masing-masing), posisi terakhir tersimpan di server, dan indikator
+online di dasbor. Transport = WebSocket `ws://<server>:3100/ws` dengan
+token LMS yang sama — tanpa akun/DB terpisah.
+
+```bash
+LMS_SEED_DEMO=1 ./target/debug/lms-server   # server + WS /ws
+```
+
+Cara uji dua akun, protokol, batas performa (20 pemain/ruang, 60
+global), dan daftar fitur yang belum ada: **[docs/METAVERSE.md](docs/METAVERSE.md)**.
+Uji otomatis: `cargo test -p lms-server --test beban_metaverse`
+(21 klien WebSocket nyata) + job CI `uji metaverse` (dua Chrome, dua
+akun, screenshot bukti di artefak `uji-metaverse`).
+
 ## Avatar profil → game
 
 Di **Profil → Avatar Praktik** pengguna memilih warna pakaian,

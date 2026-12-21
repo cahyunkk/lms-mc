@@ -7822,3 +7822,44 @@ mod uji {
         assert_eq!(Path.tinggi_model(), Some(15.0 / 16.0));
     }
 }
+
+#[cfg(test)]
+mod uji_distrik_shared {
+    use super::*;
+
+    /// `shared/distrik.csv` adalah salinan resmi tabel DISTRIK untuk
+    /// server LMS (metaverse: chat/distrik/instance). Uji ini menjaga
+    /// klien dan server memakai distrik yang sama persis.
+    #[test]
+    fn distrik_sama_dengan_shared() {
+        let csv = include_str!("../../../shared/distrik.csv");
+        let baris: Vec<&str> = csv.lines().filter(|b| !b.trim().is_empty()).collect();
+        assert_eq!(
+            baris.len(),
+            DISTRIK.len(),
+            "jumlah baris CSV != jumlah DISTRIK"
+        );
+        for (i, baris) in baris.iter().enumerate() {
+            let f: Vec<&str> = baris.split('|').collect();
+            assert_eq!(f.len(), 6, "format CSV baris {i}: {baris}");
+            let d = &DISTRIK[i];
+            assert_eq!(f[0], d.nama, "nama distrik {i}");
+            let x: f32 = f[1].parse().expect("x");
+            let y: f32 = f[2].parse().expect("y");
+            let z: f32 = f[3].parse().expect("z");
+            assert_eq!(
+                (x, y, z),
+                (d.pusat.x, d.pusat.y, d.pusat.z),
+                "pusat distrik {i}"
+            );
+            let warna: Vec<&str> = f[4].split(',').collect();
+            assert_eq!(warna.len(), 3, "warna distrik {i}");
+            for (j, w) in warna.iter().enumerate() {
+                let w: u8 = w.parse().expect("komponen warna");
+                assert_eq!(w, d.warna[j], "warna distrik {i} komponen {j}");
+            }
+            let radius: f32 = f[5].parse().expect("radius");
+            assert_eq!(radius, d.radius, "radius distrik {i}");
+        }
+    }
+}
