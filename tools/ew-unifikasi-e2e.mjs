@@ -349,5 +349,8 @@ if (lulus) {
     '; avatar=' + hasil.avatarShell + ' iframe=' + ((hasil.iframeAvatar || '').includes('avatar=merah'))
   );
 }
+// Ringkasan satu baris TERAKHIR — dump langkah memakai `tail | tac`, jadi
+// baris terbaru (termasuk JSON hasil) yang tersimpan sebagai anotasi.
+console.log('HASIL_JSON ' + JSON.stringify(hasil));
 console.log(lulus ? 'UNIFIKASI_LULUS' : 'UNIFIKASI_GAGAL');
 process.exit(lulus ? 0 : 1);

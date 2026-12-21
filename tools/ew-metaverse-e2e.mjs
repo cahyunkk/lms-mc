@@ -204,41 +204,60 @@ async function jalanKePusat(cdp) {
     const p = t.split('|');
     return { x: Number(p[1]), z: Number(p[3]), h: Number(p[4]) };
   };
-  // Kalibrasi: maju sebentar untuk tahu arah maju kamera saat ini.
-  let sebelum = await bacaG();
-  if (!sebelum) return info;
-  await cdp.hold('KeyW', 'w', 250);
-  await sleep(350);
-  let sesudah = await bacaG();
-  let kNow = sebelum.h; // fallback bila G tak berubah (mentok)
-  if (sesudah && Math.hypot(sesudah.x - sebelum.x, sesudah.z - sebelum.z) > 0.2) {
-    // maju = (-sin k, -cos k) → k = atan2(-dx, -dz)
-    kNow = Math.atan2(-(sesudah.x - sebelum.x), -(sesudah.z - sebelum.z));
+  // Kalibrasi arah maju kamera dari Δ posisi setelah maju pendek; bila mentok
+  // (Δ < 0.2) putar buta dulu lalu ukur lagi.
+  let kNow = null;
+  for (let c = 0; c < 3 && kNow === null; c++) {
+    const a = await bacaG();
+    if (!a) return info;
+    await cdp.hold('KeyW', 'w', 250);
+    await sleep(350);
+    const b = await bacaG();
+    if (b && Math.hypot(b.x - a.x, b.z - a.z) > 0.2) {
+      // maju = (-sin k, -cos k) → k = atan2(-dx, -dz)
+      kNow = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    } else {
+      await cdp.hold('KeyQ', 'q', 500);
+      await sleep(450);
+    }
   }
-  for (let i = 0; i < 16; i++) {
+  if (kNow === null) kNow = 0;
+  for (let i = 0; i < 18; i++) {
     const g = await bacaG();
     if (!g) break;
     const dx = 0 - g.x;
     const dz = 5 - g.z;
     const jarak = Math.hypot(dx, dz);
     info = { jarak: Number(jarak.toFixed(2)), langkah: i, pos: `${g.x.toFixed(1)},${g.z.toFixed(1)}` };
-    if (jarak < 8) return info;
+    if (jarak < 7) return info;
     const kTujuan = Math.atan2(-dx, -dz);
     let err = kTujuan - kNow;
     while (err > Math.PI) err -= 2 * Math.PI;
     while (err < -Math.PI) err += 2 * Math.PI;
-    if (Math.abs(err) > 0.3) {
+    if (Math.abs(err) > 0.35) {
       // Q memundurkan sudut, E menaikkan (1.9 rad/dtk); kamera mengejar
-      // target secara eksponensial — beri waktu 400 ms.
+      // target secara eksponensial.
       const putarMs = Math.min(1400, (Math.abs(err) / 1.9) * 1000 * 1.15);
       await cdp.hold(err > 0 ? 'KeyE' : 'KeyQ', err > 0 ? 'e' : 'q', Math.round(putarMs));
-      await sleep(450);
+      await sleep(500);
       kNow += err;
     } else {
-      const jalanMs = Math.min(900, Math.max(300, ((jarak - 4) / 4.317) * 1000));
+      const jalanMs = Math.min(900, Math.max(300, ((jarak - 3.5) / 4.317) * 1000));
+      const a = await bacaG();
       await cdp.hold('KeyW', 'w', Math.round(jalanMs));
       await sleep(350);
-      kNow = kTujuan;
+      const b = await bacaG();
+      // Ukur ulang arah maju yang SEBENARNYA dari Δ posisi — jangan asumsikan
+      // putar+jalan sempurna (dinding/geser membuat asumsi menumpuk salah).
+      if (a && b) {
+        const d = Math.hypot(b.x - a.x, b.z - a.z);
+        if (d > 0.2) {
+          kNow = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+        } else {
+          await cdp.hold('KeyQ', 'q', 500);
+          await sleep(450);
+        }
+      }
     }
   }
   return info;
@@ -286,6 +305,7 @@ try {
   // 2) Sapaan + saling terlihat (J) + daftar online ≥2.
   const sA = await riwayat(cdpA, 't => t.startsWith("S|")');
   const sB = await riwayat(cdpB, 't => t.startsWith("S|")');
+  hasil.sAwalTeks = sA[0] || '';
   hasil.idA = idDariSapaan(sA);
   hasil.idB = idDariSapaan(sB);
   hasil.jB_lihatA = false;
@@ -434,15 +454,16 @@ try {
   lms = hidupkanLms();
   if (!(await tungguSehat())) throw new Error('server LMS tidak bangkit lagi');
   hasil.sambungUlang = await tungguWs(cdpA, A.label, 30);
-  // Sapaan reconnect bisa menyusul beberapa ratus ms setelah status 2 —
-  // poll sampai S kedua muncul (jangan snapshot kilat).
+  // Sapaan reconnect menyusul setelah status 2; S awal bisa sudah tergeser
+  // dari cermin (kap 400) — deteksi S BARU = teks berbeda dari sAwalTeks.
   let sBaru = await riwayat(cdpA, 't => t.startsWith("S|")');
-  for (let i = 0; i < 20 && sBaru.length < 2; i++) {
+  for (let i = 0; i < 20 && !sBaru.some((t) => t !== hasil.sAwalTeks); i++) {
     await sleep(300);
     sBaru = await riwayat(cdpA, 't => t.startsWith("S|")');
   }
-  hasil.sSemua = sBaru;
-  hasil.sTersimpan = sBaru.length >= 2 && sBaru[sBaru.length - 1].endsWith('|1');
+  hasil.sSemua = sBaru.slice(-3);
+  const sAkhir = sBaru[sBaru.length - 1] || '';
+  hasil.sTersimpan = sAkhir !== hasil.sAwalTeks && sAkhir.endsWith('|1');
   console.log('PROGRES: reconnect putus=' + hasil.putus +
     ' ulang=' + hasil.sambungUlang + ' posisiTersimpan=' + hasil.sTersimpan);
 
