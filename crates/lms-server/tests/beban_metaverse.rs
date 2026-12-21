@@ -322,16 +322,21 @@ fn beban_20_klien_dunia_bersama() {
     let mulai = Instant::now();
     let mut jumlah_r_min = usize::MAX;
     let mut jumlah_r_total = 0usize;
+    let mut r_per_klien = Vec::new();
+    let mut w_per_klien = Vec::new();
     for i in 0..JUMLAH {
         let pesan = klien[i].kumpulkan(Duration::from_millis(1500));
         let r = pesan.iter().filter(|m| m.starts_with("R|")).count();
+        let w = pesan.iter().filter(|m| m.starts_with("W|")).count();
+        r_per_klien.push(r);
+        w_per_klien.push(w);
         jumlah_r_min = jumlah_r_min.min(r);
         jumlah_r_total += r;
     }
     let durasi_broadcast = mulai.elapsed();
     println!(
-        "catatan: broadcast gerak 20 klien: R per klien min={} total={} dalam {:.2?}",
-        jumlah_r_min, jumlah_r_total, durasi_broadcast
+        "catatan: broadcast gerak: R per klien={r_per_klien:?} W={w_per_klien:?} \
+         min={jumlah_r_min} total={jumlah_r_total} dalam {durasi_broadcast:.2?}"
     );
     assert!(
         jumlah_r_min >= JUMLAH - 5,
