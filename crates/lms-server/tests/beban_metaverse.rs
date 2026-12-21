@@ -206,18 +206,30 @@ impl Drop for JagaServer {
 }
 
 fn jalankan_server(port: u16, db: &std::path::Path) -> Child {
-    // stdout+stderr ke file agar kegagalan boot terbaca dari CI log.
-    let log = std::fs::File::create(db.with_extension("log"))
-        .map(Stdio::from)
-        .unwrap_or_else(|_| Stdio::null());
+    // stdout+stderr ke file AGGREGAT agar kegagalan boot terbaca dari CI log.
+    // Stdio tidak punya try_clone publik — buka dua handle: satu truncate,
+    // satu append (urutan create penting supaya tidak saling menghapus).
+    let berkas_log = db.with_extension("log");
+    let ke_log = |potong: bool| {
+        use std::io::Write as _;
+        let hasil = if potong {
+            std::fs::File::create(&berkas_log)
+        } else {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&berkas_log)
+        };
+        hasil.map(Stdio::from).unwrap_or_else(|_| Stdio::null())
+    };
     Command::new(env!("CARGO_BIN_EXE_lms-server"))
         .env("PORT", port.to_string())
         .env("LMS_BIND", "127.0.0.1")
         .env("LMS_DB", db)
         .env("LMS_DATA_DIR", db.with_extension("data"))
         .env("LMS_ENV", "development")
-        .stdout(log.try_clone().unwrap_or_else(|_| Stdio::null()))
-        .stderr(log)
+        .stdout(ke_log(true))
+        .stderr(ke_log(false))
         .spawn()
         .expect("menjalankan binary lms-server")
 }
