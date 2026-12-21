@@ -1051,7 +1051,7 @@ fn kelompok_gabung(state: &AppState, id: i64) {
     }
     if peserta.len() < 2 {
         let _ = tx_saya.send(format!(
-            "N|menunggu|Ajak minimal 1 teman ke Plaza Pusat lalu tekanGabung bersama. ({})",
+            "N|menunggu|Ajak minimal 1 teman ke Plaza Pusat lalu tekan Gabung bersama. ({})",
             peserta.len()
         ));
         return;

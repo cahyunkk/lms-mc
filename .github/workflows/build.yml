@@ -52,16 +52,16 @@ jobs:
           c=${PIPESTATUS[0]}
           if [ "$f" != 0 ] || [ "$st" != 0 ] || [ "$c" != 0 ]; then
             echo "::error::DIAG f=$f st=$st c=$c"
-            # LOKASI error dulu (batas anotasi GitHub ~10/baris pertama) —
-            # baris " --> file:line:col" + judul error sebelumnya, buang ANSI.
-            grep -hE "error\[E[0-9]+\]|^error| --> " /tmp/uji.log 2>/dev/null \
-              | sed 's/\x1b\[[0-9;]*m//g' | grep -A1 -E "error\[E[0-9]+\]|^error" \
-              | grep -E "error\[E[0-9]+\]|^error| --> " | tail -n 18 \
-              | sed 's/^/::error::UJI /'
-            grep -hE "error\[E[0-9]+\]|^error| --> " /tmp/clippy.log 2>/dev/null \
-              | sed 's/\x1b\[[0-9;]*m//g' | grep -A1 -E "error\[E[0-9]+\]|^error" \
-              | grep -E "error\[E[0-9]+\]|^error| --> " | tail -n 18 \
-              | sed 's/^/::error::CLIPPY /'
+                        # SATU anotasi berisi semua lokasi error (batas anotasi kecil).
+            sed 's/\x1b\[[0-9;]*m//g' /tmp/uji.log 2>/dev/null \
+              | grep -oE -- "--> [^ ]+" | tail -n 8 | tr '\n' ' ' \
+              | sed 's/^/::error::LOKASI-UJI /'
+            sed 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log 2>/dev/null \
+              | grep -oE -- "--> [^ ]+" | tail -n 8 | tr '\n' ' ' \
+              | sed 's/^/::error::LOKASI-CLIPPY /'
+            # Judul error terakhir + pesan ringkas.
+            sed 's/\x1b\[[0-9;]*m//g' /tmp/uji.log 2>/dev/null \
+              | grep -E "^error" | tail -n 6 | sed 's/^/::error::UJI /'
             tail -n 4 /tmp/fmt.log 2>/dev/null | sed 's/^/::error::FMT /'
             # fmt: terapkan cargo fmt lalu tiap hunk diff jadi SATU anotasi
             # padat (batas anotasi GitHub per job kecil — lokasi + isi hunk
