@@ -360,29 +360,40 @@ fn beban_20_klien_dunia_bersama() {
         jumlah_r_min = jumlah_r_min.min(r);
         jumlah_r_total += r;
     }
-    let durasi_broadcast = mulai.elapsed();
-    println!(
-        "catatan: broadcast gerak: R per klien={r_per_klien:?} W={w_per_klien:?} \
-         min={jumlah_r_min} total={jumlah_r_total} dalam {durasi_broadcast:.2?}"
-    );
-    for (i, (p, t, n)) in r_waktu.iter().enumerate() {
-        println!("catatan: klien{i} terima {n} frame; R pertama={p:?} terakhir={t:?}");
-    }
-    // Jejak server: kapan tiap G diproses & berapa penerima.
+    // Jejak server: kapan tiap G diproses (span pemrosesan = durasi
+    // broadcast sesungguhnya; kumpul berturut 20×1.5s bukan ukurannya).
+    let mut t_ms_semua: Vec<u64> = Vec::new();
     if let Ok(log) = std::fs::read_to_string(db.with_extension("log")) {
         for baris in log.lines().filter(|b| b.starts_with("gerak:")) {
             println!("catatan: server {baris}");
+            if let Some(t) = baris.split("t_ms=").nth(1) {
+                if let Ok(n) = t.trim().parse::<u64>() {
+                    t_ms_semua.push(n);
+                }
+            }
         }
+    }
+    println!(
+        "catatan: broadcast gerak: R per klien={r_per_klien:?} W={w_per_klien:?} \
+         min={jumlah_r_min} total={jumlah_r_total}; G diproses={}",
+        t_ms_semua.len()
+    );
+    for (i, (p, t, n)) in r_waktu.iter().enumerate() {
+        println!("catatan: klien{i} terima {n} frame; R pertama={p:?} terakhir={t:?}");
     }
     assert!(
         jumlah_r_min >= JUMLAH - 5,
         "minimal R per klien {jumlah_r_min} (harap ≥ {})",
         JUMLAH - 5
     );
-    assert!(
-        durasi_broadcast < Duration::from_secs(10),
-        "broadcast terlalu lambat: {durasi_broadcast:?}"
-    );
+    assert_eq!(t_ms_semua.len(), JUMLAH, "semua G harus diproses server");
+    let span_ms = t_ms_semua
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(0)
+        .saturating_sub(t_ms_semua.iter().copied().min().unwrap_or(0));
+    assert!(span_ms < 10_000, "pemrosesan G terlalu lama: {span_ms} ms");
 
     // 3) Klien ke-21 masuk instance/ruang baru karena ruang 0 penuh.
     let d = klien[JUMLAH]
