@@ -423,8 +423,11 @@ fn beban_20_klien_dunia_bersama() {
         JUMLAH + 1
     );
 
-    // 5) Teleport 100 satuan ditolak dengan koreksi `W`.
-    klien[3].kirim("G|100|0|5|0|1");
+    // 5) Teleport y=500 (di luar batas dunia y≤90) ditolak dengan `W`.
+    //    CATATAN: lompatan x jauh TIDAK pasti ditolak bila jeda sejak G
+    //    terakhir besar (kecepatan = jarak/dt bisa < 16/s) — pakai batas
+    //    posisi yang pasti melanggar.
+    klien[3].kirim("G|0|500|5|0|1");
     let w = klien[3]
         .tunggu(Duration::from_secs(4), |m| m.starts_with("W|"))
         .expect("koreksi W untuk teleport");
