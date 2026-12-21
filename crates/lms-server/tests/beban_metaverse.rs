@@ -354,7 +354,10 @@ fn beban_20_klien_dunia_bersama() {
         assert!(ada, "klien {i} tidak menerima chat global");
         chat_ok += 1;
     }
-    println!("catatan: chat global diterima {chat_ok}/{} klien", JUMLAH + 1);
+    println!(
+        "catatan: chat global diterima {chat_ok}/{} klien",
+        JUMLAH + 1
+    );
 
     // 5) Teleport 100 satuan ditolak dengan koreksi `W`.
     klien[3].kirim("G|100|0|5|0|1");
