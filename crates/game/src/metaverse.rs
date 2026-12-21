@@ -993,6 +993,10 @@ impl Metaverse {
                     // di main dikecualikan untuk deep-link ?misi.
                     self.posisi_server = Some((x, y, z));
                     self.s_diterima = true;
+                    // Buang G yang terantre sebelum S: posisinya masih spawn
+                    // game (TITIK_SPAWN) — kalau lolos, server menyimpan titik
+                    // itu dan spawn pusat plaza ditolak sebagai teleport (W|).
+                    self.gerak_antre = None;
                     self.sistem
                         .push_back(format!("Terhubung dunia sebagai {}.", unescape(bagian[2])));
                     self.pangkas();
