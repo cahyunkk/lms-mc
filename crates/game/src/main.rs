@@ -5164,8 +5164,7 @@ async fn main() {
             // sebelum S sampai, lalu spawn pusat plaza terlewat). Fresh join
             // (tanpa simpanan) juga memakai spawn server agar titik klien =
             // titik server; deep-link ?misi tetap memakai spawn misi.
-            if !metaverse.spawn_diterapkan
-                && (metaverse.ada_posisi_server || misi_aktif.is_none())
+            if !metaverse.spawn_diterapkan && (metaverse.ada_posisi_server || misi_aktif.is_none())
             {
                 pemain = vec3(sx, sy, sz);
                 kamera_halus = None;
