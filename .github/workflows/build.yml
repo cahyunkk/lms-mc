@@ -51,15 +51,18 @@ jobs:
           cargo clippy --workspace --all-targets 2>&1 | tee /tmp/clippy.log
           c=${PIPESTATUS[0]}
           if [ "$f" != 0 ] || [ "$st" != 0 ] || [ "$c" != 0 ]; then
-            # DIAG wajib dulu: status exit tiap tahap + ekor log ringkas,
-            # supaya kegagalan tetap terbaca walau pola grep tidak cocok.
             echo "::error::DIAG f=$f st=$st c=$c"
-            # Sertakan baris lokasi " --> file:line" + buang kode warna ANSI.
-            grep -hE "test result:|error\[E[0-9]+\]|^error| --> " /tmp/uji.log 2>/dev/null \
-              | sed 's/\x1b\[[0-9;]*m//g' | tail -n 24 | sed 's/^/::error::UJI /'
+            # LOKASI error dulu (batas anotasi GitHub ~10/baris pertama) —
+            # baris " --> file:line:col" + judul error sebelumnya, buang ANSI.
+            grep -hE "error\[E[0-9]+\]|^error| --> " /tmp/uji.log 2>/dev/null \
+              | sed 's/\x1b\[[0-9;]*m//g' | grep -A1 -E "error\[E[0-9]+\]|^error" \
+              | grep -E "error\[E[0-9]+\]|^error| --> " | tail -n 18 \
+              | sed 's/^/::error::UJI /'
             grep -hE "error\[E[0-9]+\]|^error| --> " /tmp/clippy.log 2>/dev/null \
-              | sed 's/\x1b\[[0-9;]*m//g' | tail -n 24 | sed 's/^/::error::CLIPPY /'
-            tail -n 6 /tmp/fmt.log 2>/dev/null | sed 's/^/::error::FMT /'
+              | sed 's/\x1b\[[0-9;]*m//g' | grep -A1 -E "error\[E[0-9]+\]|^error" \
+              | grep -E "error\[E[0-9]+\]|^error| --> " | tail -n 18 \
+              | sed 's/^/::error::CLIPPY /'
+            tail -n 4 /tmp/fmt.log 2>/dev/null | sed 's/^/::error::FMT /'
             # fmt: terapkan cargo fmt lalu tiap hunk diff jadi SATU anotasi
             # padat (batas anotasi GitHub per job kecil — lokasi + isi hunk
             # muat dalam satu baris).

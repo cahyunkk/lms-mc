@@ -1148,7 +1148,7 @@ impl Metaverse {
 }
 
 fn waktu_sekarang() -> f64 {
-    macroquad::window::get_time()
+    macroquad::prelude::get_time()
 }
 
 // ---------------------------------------------------------------------------
