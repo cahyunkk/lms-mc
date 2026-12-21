@@ -228,6 +228,7 @@ fn jalankan_server(port: u16, db: &std::path::Path) -> Child {
         .env("LMS_DB", db)
         .env("LMS_DATA_DIR", db.with_extension("data"))
         .env("LMS_ENV", "development")
+        .env("LMS_LOG_GERAK", "1") // baca t_ms dari log untuk assert span
         .stdout(ke_log(true))
         .stderr(ke_log(false))
         .spawn()
