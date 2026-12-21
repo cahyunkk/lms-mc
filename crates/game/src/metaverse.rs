@@ -1021,7 +1021,7 @@ impl Metaverse {
                             z_lama: z,
                             heading_lama: h,
                             waktu_pindah: waktu,
-                            fase: (id as f32).abs() % 6.28,
+                            fase: (id as f32).abs() % std::f32::consts::TAU,
                             emote_sisa: 0.0,
                         },
                     );
