@@ -191,7 +191,7 @@ mod ws_native {
             v.push(0x80 | 127);
             v.extend_from_slice(&(n as u64).to_be_bytes());
         }
-        v.extend_from_slice(&mask);
+        v.extend_from_slice(&mask[..4]);
         for (i, b) in payload.iter().enumerate() {
             v.push(b ^ mask[i % 4]);
         }
@@ -212,7 +212,7 @@ mod ws_native {
             v.push(0x80 | 127);
             v.extend_from_slice(&(n as u64).to_be_bytes());
         }
-        v.extend_from_slice(&mask);
+        v.extend_from_slice(&mask[..4]);
         for (i, b) in payload.iter().enumerate() {
             v.push(b ^ mask[i % 4]);
         }
@@ -1148,7 +1148,19 @@ impl Metaverse {
 }
 
 fn waktu_sekarang() -> f64 {
-    macroquad::prelude::get_time()
+    // Di unit test tidak ada jendela macroquad (THREAD_ID) — pakai jam
+    // monotonic lokal; di produksi tetap get_time() milik macroquad.
+    #[cfg(test)]
+    {
+        static MULAI: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        MULAI.get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+    }
+    #[cfg(not(test))]
+    {
+        macroquad::prelude::get_time()
+    }
 }
 
 // ---------------------------------------------------------------------------
