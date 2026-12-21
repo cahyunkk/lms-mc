@@ -85,6 +85,13 @@ jobs:
             fi
             exit 1
           fi
+      - name: Unggah log verify (saat gagal)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-verify
+          path: /tmp/*.log
+          if-no-files-found: ignore
 
   wasm:
     name: build WASM website

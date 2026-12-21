@@ -352,8 +352,8 @@ mod ws_native {
                 Ok(0) => return Err("koneksi ditutup server".into()),
                 Ok(n) => sisa.extend_from_slice(&temp[..n]),
                 Err(e)
-                    if e.kind() == std::io::ErrorKind::WouldBlocked
-                        || e.kind() == std::io::ErrorKind::Timed =>
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
                 {
                     continue
                 }
@@ -1148,7 +1148,7 @@ impl Metaverse {
 }
 
 fn waktu_sekarang() -> f64 {
-    macroquad::get_time()
+    macroquad::window::get_time()
 }
 
 // ---------------------------------------------------------------------------

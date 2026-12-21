@@ -7850,7 +7850,7 @@ async fn main() {
         set_default_camera();
         // Dunia bersama: nama di atas avatar (proyeksi kamera3D) +
         // panel chat/daftar online/pesan sistem.
-        gambar_metaverse(
+        metaverse::gambar_metaverse(
             &metaverse,
             matriks_kamera_dunia,
             lebar,

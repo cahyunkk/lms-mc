@@ -152,8 +152,8 @@ impl Klien {
                 Ok(0) => return None,
                 Ok(n) => self.buf.extend_from_slice(&temp[..n]),
                 Err(e)
-                    if e.kind() == std::io::ErrorKind::WouldBlocked
-                        || e.kind() == std::io::ErrorKind::Timed =>
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
                 {
                     return None
                 }
