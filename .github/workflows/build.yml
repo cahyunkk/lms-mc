@@ -53,8 +53,8 @@ jobs:
           if [ "$f" != 0 ] || [ "$st" != 0 ] || [ "$c" != 0 ]; then
             echo "::error::DIAG f=$f st=$st c=$c"
             sed 's/\x1b\[[0-9;]*m//g' /tmp/uji.log 2>/dev/null \
-              | grep -hE "test .* \.\.\. FAILED|panicked at|^test result|left:|right:|assertion" \
-              | tail -n 8 | tr '\n' ' ' | sed 's/^/::error::GAGAL /'
+              | grep -hE -A1 "test .* \.\.\. FAILED|panicked at|^test result|left:|right:|assertion|^catatan" \
+              | grep -vE "^--$" | tail -n 14 | tr '\n' ' ' | sed 's/^/::error::GAGAL /'
                         # SATU anotasi berisi semua lokasi error (batas anotasi kecil).
             sed 's/\x1b\[[0-9;]*m//g' /tmp/uji.log 2>/dev/null \
               | grep -oE -- "--> [^ ]+" | tail -n 8 | tr '\n' ' ' \

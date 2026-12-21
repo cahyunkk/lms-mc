@@ -1153,7 +1153,8 @@ fn waktu_sekarang() -> f64 {
     #[cfg(test)]
     {
         static MULAI: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        MULAI.get_or_init(std::time::Instant::now)
+        MULAI
+            .get_or_init(std::time::Instant::now)
             .elapsed()
             .as_secs_f64()
     }
