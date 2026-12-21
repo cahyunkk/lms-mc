@@ -62,9 +62,12 @@ jobs:
             sed 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log 2>/dev/null \
               | grep -oE -- "--> [^ ]+" | tail -n 8 | tr '\n' ' ' \
               | sed 's/^/::error::LOKASI-CLIPPY /'
-            # Judul error terakhir + pesan ringkas.
+            # Judul error terakhir (uji + clippy) + pesan ringkas.
             sed 's/\x1b\[[0-9;]*m//g' /tmp/uji.log 2>/dev/null \
-              | grep -E "^error" | tail -n 6 | sed 's/^/::error::UJI /'
+              | grep -E "^error" | tail -n 5 | sed 's/^/::error::UJI /'
+            sed 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log 2>/dev/null \
+              | grep -E "^error|^warning: unused|generated [0-9]+ warning" | tail -n 6 \
+              | sed 's/^/::error::CLIPPY /'
             tail -n 4 /tmp/fmt.log 2>/dev/null | sed 's/^/::error::FMT /'
             # fmt: terapkan cargo fmt lalu tiap hunk diff jadi SATU anotasi
             # padat (batas anotasi GitHub per job kecil — lokasi + isi hunk
