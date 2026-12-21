@@ -320,7 +320,7 @@ jobs:
           timeout 900 node tools/ew-unifikasi-e2e.mjs uji-unifikasi 2>&1 | tee /tmp/unif.log
           st=${PIPESTATUS[0]}
           if [ "$st" != 0 ]; then
-            tail -n 80 /tmp/unif.log | sed 's/^/::error::/'
+            tail -n 80 /tmp/unif.log | tac | sed 's/^/::error::/'
             exit "$st"
           fi
       - name: Log server unifikasi
@@ -369,6 +369,9 @@ jobs:
       - name: Log server metaverse
         if: always()
         run: tail -n 200 lms-metaverse.log || true
+      - name: Anotasi log server metaverse (gagal saja)
+        if: failure()
+        run: grep -E 'gabung-ws|kelompok:|panic|ERROR' lms-metaverse.log | tail -20 | sed 's/^/::error::/' || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

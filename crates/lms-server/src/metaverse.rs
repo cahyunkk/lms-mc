@@ -467,7 +467,15 @@ async fn sesi_dunia(state: AppState, socket: WebSocket, pengguna: Pengguna) {
         escape(&nama_distrik)
     ));
     // Pemain sekitar (untuk avatar yang sudah ada).
-    for (id_lain, (nama, x, y, z, h, a)) in sekitar(&state, pengguna.id, distrik_saya, ruang_saya) {
+    let sekitar_awal = sekitar(&state, pengguna.id, distrik_saya, ruang_saya);
+    println!(
+        "gabung-ws: id={} distrik={} ruang={} sekitar={}",
+        pengguna.id,
+        distrik_saya,
+        ruang_saya,
+        sekitar_awal.len()
+    );
+    for (id_lain, (nama, x, y, z, h, a)) in sekitar_awal {
         let _ = tx.send(format!(
             "J|{}|{}|{}|{}|{}|{}|{}",
             id_lain,
@@ -1047,6 +1055,7 @@ fn kelompok_gabung(state: &AppState, id: i64) {
         }
         (tx_saya, dekat_saya, peserta)
     };
+    println!("kelompok: id={id} dekat={dekat_plaza_saya} peserta={}", peserta.len());
 
     if !dekat_plaza_saya {
         let _ = tx_saya.send(
