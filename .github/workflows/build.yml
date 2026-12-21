@@ -295,3 +295,46 @@ jobs:
           name: uji-unifikasi
           path: uji-unifikasi/
           if-no-files-found: warn
+
+  metaverse:
+    name: uji metaverse (dua akun, chat, kelompok, reconnect)
+    needs: [verify, wasm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary-pack (asset bawaan)
+        run: bash binary-pack/restore-binary.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: metaverse
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-wasm
+          path: static/game
+      - name: Build server LMS (debug)
+        run: cargo build -p lms-server
+      - name: "uji metaverse: dua akun -> gerak -> chat -> kelompok -> reconnect"
+        # Dua Chrome terpisah (dua profil/akun) masuk kota yang sama;
+        # kegagalan diterjemahkan jadi anotasi ::error::.
+        run: |
+          set +e
+          timeout 900 node tools/ew-metaverse-e2e.mjs uji-metaverse 2>&1 | tee /tmp/mv.log
+          st=${PIPESTATUS[0]}
+          if [ "$st" != 0 ]; then
+            tail -n 80 /tmp/mv.log | sed 's/^/::error::/'
+            exit "$st"
+          fi
+      - name: Log server metaverse
+        if: always()
+        run: tail -n 200 lms-metaverse.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uji-metaverse
+          path: uji-metaverse/
+          if-no-files-found: warn

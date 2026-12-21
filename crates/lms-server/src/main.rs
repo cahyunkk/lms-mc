@@ -35,6 +35,8 @@ use maud::{html, Markup, PreEscaped, DOCTYPE};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+mod metaverse;
+
 const CSS: &str = include_str!("../../../static/app.css");
 const COOKIE_SESI: &str = "sesi_lms";
 
@@ -49,6 +51,8 @@ struct AppState {
     /// instance; bila kelak multi-instance, pindahkan ke penyimpanan
     /// bersama atau batasi di reverse proxy.
     pembatas: Arc<Mutex<PembatasLaju>>,
+    /// Hub dunia bersama multiplayer (WebSocket /ws).
+    metaverse: Arc<Mutex<metaverse::Hub>>,
 }
 
 /// Konfigurasi dari variabel lingkungan. Rahasia (kata sandi admin awal)
@@ -730,6 +734,7 @@ fn buka_db_dengan_konfigurasi(path: &Path, config: &Konfigurasi) -> Connection {
             diperbarui_pada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
     )
     .expect("migrasi inventaris unifikasi gagal");
+    metaverse::inisialisasi(&conn);
     seed(&conn, config);
     conn
 }
@@ -4247,6 +4252,16 @@ struct ApiDasborBalas {
     inventaris: Vec<i64>,
     badges: Vec<ApiBadgeBalas>,
     misi_selesai: Vec<String>,
+    metaverse: ApiMetaverseDasbor,
+}
+
+/// Ringkasan dunia bersama untuk dasbor: pemain online + aktivitas
+/// misi kelompok terakhir pemain ini (reward masuk akun masing-masing).
+#[derive(Serialize)]
+struct ApiMetaverseDasbor {
+    online: usize,
+    daftar: Vec<String>,
+    kelompok: Vec<String>,
 }
 
 /// GET /api/dasbor — ringkasan untuk layar dasbor APK/EXE/shell:
@@ -4267,6 +4282,12 @@ async fn api_dasbor(State(state): State<AppState>, headers: HeaderMap) -> Respon
             }),
         )
             .into_response();
+    };
+    // Baca hub dunia bersama SEBELUM kunci db (urutan kunci tetap:
+    // hub → db; jangan dibalik agar tidak deadlock dengan sesi WS).
+    let (metaverse_online, metaverse_daftar) = {
+        let hub = state.metaverse.lock().unwrap();
+        (hub.online(), hub.nama_online())
     };
     let db = state.db.lock().unwrap();
     let ekonomi = ambil_ekonomi(&db, pengguna.id).map(|e| ApiEkonomiDasbor {
@@ -4307,6 +4328,18 @@ async fn api_dasbor(State(state): State<AppState>, headers: HeaderMap) -> Respon
             .filter_map(|r| r.ok())
             .collect::<Vec<_>>()
     };
+    let kelompok: Vec<String> = {
+        let mut stmt = db
+            .prepare(
+                "SELECT event_id FROM kelompok_event WHERE pengguna_id=?1
+                 ORDER BY dibuat_pada DESC LIMIT 5",
+            )
+            .unwrap();
+        stmt.query_map(params![pengguna.id], |r| r.get::<_, String>(0))
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect()
+    };
     Json(ApiDasborBalas {
         ok: true,
         pengguna: api_pengguna_balas(&pengguna),
@@ -4314,6 +4347,11 @@ async fn api_dasbor(State(state): State<AppState>, headers: HeaderMap) -> Respon
         inventaris,
         badges,
         misi_selesai,
+        metaverse: ApiMetaverseDasbor {
+            online: metaverse_online,
+            daftar: metaverse_daftar,
+            kelompok,
+        },
     })
     .into_response()
 }
@@ -8560,6 +8598,7 @@ fn buat_router(state: AppState) -> Router {
         .route("/kelola/essay/{id}/nilai", post(essay_nilai_post))
         .route("/static/app.css", get(css))
         .route("/game/{*path}", get(berkas_game))
+        .route("/ws", get(metaverse::handler_ws))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .layer(middleware::from_fn(cors_api))
@@ -8595,6 +8634,7 @@ async fn main() {
         data_dir,
         config,
         pembatas: Arc::new(Mutex::new(PembatasLaju::default())),
+        metaverse: metaverse::Hub::baru(),
     };
     let app = buat_router(state.clone());
 
@@ -9096,6 +9136,7 @@ mod tests {
             data_dir: std::env::temp_dir(),
             config,
             pembatas: Arc::new(Mutex::new(PembatasLaju::default())),
+            metaverse: metaverse::Hub::baru(),
         }
     }
 

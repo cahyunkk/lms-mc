@@ -80,6 +80,7 @@ mod font_teks;
 mod karakter;
 #[cfg(not(target_arch = "wasm32"))]
 mod lms_native;
+mod metaverse;
 mod skin_lokal;
 mod voxel;
 
@@ -4922,6 +4923,9 @@ async fn main() {
     }
     // Awal menghadap utara (membelakangi kamera orang ketiga).
     let mut arah_hadap = vec3(0.0, 0.0, -1.0);
+    // Matriks kamera3D frame berjalan (untuk proyeksi nama pemain
+    // lain di HUD setelah set_default_camera).
+    let mut matriks_kamera_dunia = Mat4::IDENTITY;
     let mut kualitas = pengaturan_awal.kualitas;
     let mut kualitas_manual = pengaturan_awal.ada_simpanan;
     let mut kualitas_ditentukan = pengaturan_awal.ada_simpanan;
@@ -5063,6 +5067,13 @@ async fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     let mut layar_lms = LayarLms::baru();
 
+    // Klien dunia bersama (metaverse). Web/APK langsung menyambung
+    // (token & basis URL dibaca glue JS); EXE menyambung setelah
+    // login di gate Dunia di bawah.
+    let mut metaverse = metaverse::Metaverse::baru();
+    #[cfg(target_arch = "wasm32")]
+    metaverse.sambung("", "");
+
     loop {
         // Gate login: EXE wajib akun LMS (atau [MASUK DUNIA] setelah
         // dasbor) sebelum dunia — tanpa mode demo terpisah.
@@ -5111,6 +5122,7 @@ async fn main() {
                     }
                     println!("[LMS] MASUK DUNIA");
                     layar_lms.fase = FaseLms::Dunia;
+                    metaverse.sambung(&layar_lms.token, &layar_lms.server);
                 }
                 next_frame().await;
                 continue;
@@ -5137,6 +5149,45 @@ async fn main() {
         } else {
             dt_animasi
         };
+        // --- Dunia bersama: konsumsi pesan, tick jaringan, koreksi ---
+        let waktu_dunia = get_time();
+        metaverse.poll(dt_animasi, waktu_dunia);
+        #[cfg(not(target_arch = "wasm32"))]
+        metaverse.jaga(&layar_lms.token, &layar_lms.server, waktu_dunia);
+        if let Some((kx, ky, kz)) = metaverse.ambil_koreksi() {
+            pemain = vec3(kx, ky, kz);
+            kecepatan_y = 0.0;
+        }
+        if let Some((sx, sy, sz)) = metaverse.ambil_posisi_server() {
+            if !metaverse.pernah_kirim_gerak {
+                // Posisi terakhir dipulihkan hanya saat awal sesi.
+                pemain = vec3(sx, sy, sz);
+                kamera_halus = None;
+            }
+        }
+        // Papan ketik chat: Enter buka/kirim, Esc tutup, Tab saluran.
+        if metaverse.chat_terbuka {
+            for c in get_char_pressed() {
+                metaverse.chat_tambah_karakter(c);
+            }
+            if is_key_pressed(KeyCode::Backspace) {
+                metaverse.chat_hapus();
+            }
+            if is_key_pressed(KeyCode::Enter) {
+                metaverse.chat_kirim();
+            }
+            if is_key_pressed(KeyCode::Escape) {
+                metaverse.chat_tutup();
+            }
+            if is_key_pressed(KeyCode::Tab) {
+                metaverse.chat_salu_next();
+            }
+        } else if is_key_pressed(KeyCode::Enter) {
+            metaverse.chat_buka();
+        }
+        if is_key_pressed(KeyCode::G) && !metaverse.chat_terbuka {
+            metaverse.emote(0);
+        }
         let bucket = bucket_waktu();
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -5278,6 +5329,7 @@ async fn main() {
                 let peta = Rect::new(kolom_x, tombol_menu.y - 6.0 - 32.0, kolom_w, 32.0);
                 (usaha, avatar, suara, kualitas, jarak, peta)
             };
+        let hud_chat = metaverse::rect_hud_chat(lebar, tinggi, mode_sentuh);
 
         let (mx, my) = mouse_position();
         // Semua klik/sentuhan baru frame ini: multi-touch bisa menekan
@@ -5345,6 +5397,37 @@ async fn main() {
             klik_terpakai = true;
         }
 
+        // Chat dunia bersama: tombol/saluan/frasa/daftar online (klik
+        // mouse atau tap sentuh; rect sama dengan yang digambar HUD).
+        if !klik_terpakai {
+            if klik_di(hud_chat.gabung) {
+                metaverse.gabung_kelompok();
+                klik_terpakai = true;
+            } else if metaverse.chat_terbuka {
+                if klik_di(hud_chat.tutup) {
+                    metaverse.chat_tutup();
+                    klik_terpakai = true;
+                } else if klik_di(hud_chat.saluan) {
+                    metaverse.chat_salu_next();
+                    klik_terpakai = true;
+                } else if klik_di(hud_chat.kirim) {
+                    metaverse.chat_kirim();
+                    klik_terpakai = true;
+                } else if let Some(i) = hud_chat.frasa.iter().position(|r| klik_di(*r)) {
+                    metaverse.chat_frasa(metaverse::FRASA[i]);
+                    klik_terpakai = true;
+                } else if let Some(i) = hud_chat.online.iter().position(|r| klik_di(*r)) {
+                    if let Some(nama) = metaverse.online.get(i).cloned() {
+                        metaverse.pilih_target_bisik(&nama);
+                    }
+                    klik_terpakai = true;
+                }
+            } else if klik_di(hud_chat.tombol) {
+                metaverse.chat_buka();
+                klik_terpakai = true;
+            }
+        }
+
         // Buka/tutup panel ekonomi & avatar, mute, kualitas (keyboard +
         // sentuh). Klik di dalam panel yang terbuka tidak boleh ikut
         // menekan tombol di belakangnya. Kedua panel saling menutup.
@@ -5354,6 +5437,7 @@ async fn main() {
                 || (panel_menu && layout_menu(lebar, tinggi).rect.contains(p))
                 || (panel_peta && layout_peta(lebar, tinggi).rect.contains(p))
                 || panel_bantuan
+                || (metaverse.chat_terbuka && hud_chat.panel.contains(p))
         });
         let simpan_atur = |jarak: JarakRender,
                            kualitas: Kualitas,
@@ -5464,8 +5548,8 @@ async fn main() {
             }
             skin_status_terakhir = status_js;
         }
-        if is_key_pressed(KeyCode::B)
-            || is_key_pressed(KeyCode::Tab)
+        if (is_key_pressed(KeyCode::B) || is_key_pressed(KeyCode::Tab))
+            && !metaverse.chat_terbuka
             || (!klik_dalam_panel && klik_di(tombol_usaha))
         {
             klik_terpakai = klik_di(tombol_usaha);
@@ -5478,7 +5562,9 @@ async fn main() {
             }
             mainkan_suara(0, bisu);
         }
-        if is_key_pressed(KeyCode::V) || (!klik_dalam_panel && klik_di(tombol_avatar)) {
+        if (is_key_pressed(KeyCode::V) && !metaverse.chat_terbuka)
+            || (!klik_dalam_panel && klik_di(tombol_avatar))
+        {
             klik_terpakai = klik_di(tombol_avatar);
             panel_avatar = !panel_avatar;
             if panel_avatar {
@@ -5489,7 +5575,10 @@ async fn main() {
             }
             mainkan_suara(0, bisu);
         }
-        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) || pad_tepi[2] {
+        if ((is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P))
+            && !metaverse.chat_terbuka)
+            || pad_tepi[2]
+        {
             if panel_bantuan {
                 panel_bantuan = false;
                 panel_menu = true;
@@ -5518,7 +5607,7 @@ async fn main() {
         }
         let klik_minimap = rect_minimap(lebar, tinggi, mode_sentuh)
             .is_some_and(|rect| lokasi == Lokasi::Plaza && klik_di(rect));
-        if is_key_pressed(KeyCode::N)
+        if (is_key_pressed(KeyCode::N) && !metaverse.chat_terbuka)
             || (!klik_dalam_panel && klik_di(tombol_peta))
             || (!klik_dalam_panel && klik_minimap)
         {
@@ -5533,7 +5622,9 @@ async fn main() {
             }
             mainkan_suara(0, bisu);
         }
-        if is_key_pressed(KeyCode::R) || (!klik_dalam_panel && klik_di(tombol_jarak)) {
+        if (is_key_pressed(KeyCode::R) && !metaverse.chat_terbuka)
+            || (!klik_dalam_panel && klik_di(tombol_jarak))
+        {
             jarak_render = jarak_render.berikutnya();
             dunia_plaza.siapkan_area(pemain, jarak_render.radius());
             simpan_atur(
@@ -5562,7 +5653,9 @@ async fn main() {
             };
             pesan_sisa = 3.0;
         }
-        if is_key_pressed(KeyCode::K) || (!klik_dalam_panel && klik_di(tombol_kualitas)) {
+        if (is_key_pressed(KeyCode::K) && !metaverse.chat_terbuka)
+            || (!klik_dalam_panel && klik_di(tombol_kualitas))
+        {
             kualitas = kualitas.lawan();
             kualitas_manual = true;
             kualitas_ditentukan = true;
@@ -5579,7 +5672,9 @@ async fn main() {
             pesan_sisa = 3.0;
             mainkan_suara(0, bisu);
         }
-        if is_key_pressed(KeyCode::M) || (!klik_dalam_panel && klik_di(tombol_suara)) {
+        if (is_key_pressed(KeyCode::M) && !metaverse.chat_terbuka)
+            || (!klik_dalam_panel && klik_di(tombol_suara))
+        {
             bisu = !bisu;
             simpan_atur(
                 jarak_render,
@@ -6102,7 +6197,7 @@ async fn main() {
         // Dialog tidak mengunci gerak/joystick: hanya ketuk dialog
         // itu sendiri, INTERAKSI/F, atau gamepad yang menutupnya.
         if dialog_npc.is_some()
-            && (is_key_pressed(KeyCode::F)
+            && ((is_key_pressed(KeyCode::F) && !metaverse.chat_terbuka)
                 || klik_di(interaksi)
                 || klik_di(rect_dialog_npc(
                     lebar,
@@ -6528,8 +6623,12 @@ async fn main() {
         // halus, C orang pertama/ketiga. HP: joystick analog mengambang
         // (deadzone+kurva), drag sisi lawan untuk kamera, multi-touch
         // tombol. Gamepad web: stick kiri/kanan + tombol standar.
-        let panel_terbuka_apa_pun =
-            panel_terbuka || panel_avatar || panel_peta || panel_menu || panel_bantuan;
+        let panel_terbuka_apa_pun = panel_terbuka
+            || panel_avatar
+            || panel_peta
+            || panel_menu
+            || panel_bantuan
+            || metaverse.chat_terbuka;
         // Panel terbuka => lepas pointer lock agar kursor bebas.
         if panel_terbuka_apa_pun && pointer_terkunci {
             pointer_lepas();
@@ -6656,6 +6755,15 @@ async fn main() {
                     || tombol_suara.contains(pos)
                     || tombol_kualitas.contains(pos)
                     || tombol_lompat.contains(pos)
+                    || hud_chat.tombol.contains(pos)
+                    || hud_chat.gabung.contains(pos)
+                    || (metaverse.chat_terbuka
+                        && (hud_chat.tutup.contains(pos)
+                            || hud_chat.saluan.contains(pos)
+                            || hud_chat.kirim.contains(pos)
+                            || hud_chat.kotak.contains(pos)
+                            || hud_chat.frasa.iter().any(|r| r.contains(pos))
+                            || hud_chat.online.iter().any(|r| r.contains(pos))))
             };
             for sentuh in &daftar_sentuh {
                 let selesai_sentuh =
@@ -7068,6 +7176,22 @@ async fn main() {
             7.0,
             dt_animasi,
         );
+
+        // Dunia bersama: kirim posisi + arah + animasi (diantre berjata
+        // 15 Hz di poll; distrik/ruang dihitung server dari posisi).
+        {
+            let heading = arah_hadap.x.atan2(arah_hadap.z);
+            let anim = if udara_animasi > 0.25 {
+                3
+            } else if kecepatan_animasi > 0.6 {
+                2
+            } else if kecepatan_animasi > 0.05 {
+                1
+            } else {
+                0
+            };
+            metaverse.kirim_gerak(pemain.x, pemain.y, pemain.z, heading, anim);
+        }
 
         // --- NPC pejalan ambient (Milestone 12) ---
         if lokasi == Lokasi::Plaza && dt > 0.0 {
@@ -7499,7 +7623,7 @@ async fn main() {
             kamera_halus = Some(posisi);
             (posisi, mata + arah_pandang * 3.0)
         };
-        set_camera(&Camera3D {
+        let cam_dunia = Camera3D {
             position: kamera,
             target: target_kamera,
             up: vec3(0.0, 1.0, 0.0),
@@ -7517,7 +7641,9 @@ async fn main() {
             z_near: 0.1,
             z_far: 160.0,
             ..Default::default()
-        });
+        };
+        matriks_kamera_dunia = cam_dunia.matrix();
+        set_camera(&cam_dunia);
 
         let waktu = get_time() as f32;
         // Tinggi tanah dihitung SEBELUM pintu dibuka/ditutup: pinjaman
@@ -7647,6 +7773,48 @@ async fn main() {
                     Some(p.posisi.y),
                 );
             }
+            // Pemain lain di dunia bersama (avatar + interpolasi +
+            // LOD jarak; opsi jarak pemain: 0 normal, 1 jauh, 2 mati).
+            if metaverse.pemain_render != 2 {
+                let batas_pemain = match metaverse.pemain_render {
+                    1 => jarak_render.radius() * 2.0 + 8.0,
+                    _ => jarak_render.radius() + 8.0,
+                };
+                let id_remote: Vec<i64> = metaverse.pemain.keys().copied().collect();
+                for id in id_remote {
+                    let Some(p) = metaverse.pemain.get(&id) else {
+                        continue;
+                    };
+                    let (pos, heading) = metaverse::posisi_remote(p, waktu);
+                    if pemain.distance(pos) > batas_pemain {
+                        continue;
+                    }
+                    let hadap = vec3(heading.sin(), 0.0, heading.cos());
+                    let skin_remote =
+                        &skin_bawaan[(id.unsigned_abs() as usize) % skin_bawaan.len()];
+                    gambar_karakter_skin(
+                        skin_remote,
+                        None,
+                        pos,
+                        hadap,
+                        waktu,
+                        p.fase,
+                        match p.anim {
+                            1 => 0.5,
+                            2 => 1.0,
+                            _ => 0.0,
+                        },
+                        if p.anim == 3 { 1.0 } else { 0.0 },
+                        if p.emote_sisa > 0.0 {
+                            (p.emote_sisa / 2.5).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        },
+                        (id.unsigned_abs() % 97) as f32 * 0.137,
+                        Some(pos.y),
+                    );
+                }
+            }
             // Koin bonus tanpa visual kotak/kubus di dunia;
             // pickup ekonominya tetap jalan di titik plaza.
         } else {
@@ -7681,6 +7849,17 @@ async fn main() {
 
         // --- HUD: kartu misi ringkas (bukan overlay debug) ---
         set_default_camera();
+        // Dunia bersama: nama di atas avatar (proyeksi kamera3D) +
+        // panel chat/daftar online/pesan sistem.
+        gambar_metaverse(
+            &metaverse,
+            matriks_kamera_dunia,
+            lebar,
+            tinggi,
+            mode_sentuh,
+            lokasi == Lokasi::Plaza,
+            waktu,
+        );
         if mata_di_air {
             draw_rectangle(0.0, 0.0, lebar, tinggi, Color::new(0.05, 0.22, 0.62, 0.34));
         }
