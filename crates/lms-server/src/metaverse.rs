@@ -778,11 +778,7 @@ async fn chat(state: &AppState, id: i64, kanal: &str, ke: &str, isi: &str) {
             return;
         }
         // 6 pesan / 10 detik.
-        while p
-            .chat_terakhir
-            .front()
-            .is_some_and(|t| *t <= sekarang - 10)
-        {
+        while p.chat_terakhir.front().is_some_and(|t| *t <= sekarang - 10) {
             p.chat_terakhir.pop_front();
         }
         if p.chat_terakhir.len() >= 6 {
@@ -902,9 +898,8 @@ fn perintah(state: &AppState, id: i64, teks: &str) {
                     .find(|(_, p)| p.nama.eq_ignore_ascii_case(target_nama))
                     .map(|(_tid, p)| {
                         p.mute_sampai = sekarang + menit * 60;
-                        let _ = p
-                            .tx
-                            .send(format!("T|Kamu dimute {} menit oleh moderator.", menit));
+                        let _ =
+                            p.tx.send(format!("T|Kamu dimute {} menit oleh moderator.", menit));
                     })
             };
             if hasil.is_some() {
@@ -961,9 +956,8 @@ fn perintah(state: &AppState, id: i64, teks: &str) {
             let _ = tx_saya.send("T|Laporan terkirim ke moderator.".to_owned());
         }
         _ => {
-            let _ = tx_saya.send(
-                "T|Perintah: /lapor NAMA ALASAN; moderator: /kick /mute NAMA.".to_owned(),
-            );
+            let _ = tx_saya
+                .send("T|Perintah: /lapor NAMA ALASAN; moderator: /kick /mute NAMA.".to_owned());
         }
     }
 }
@@ -1030,8 +1024,8 @@ fn kelompok_gabung(state: &AppState, id: i64) {
                 return;
             };
             p.kelompok_tekan = sekarang;
-            let dekat = ((p.x).powi(2) + (p.z - 5.0).powi(2)).sqrt() <= RADIUS_KELOMPOK
-                && p.y.abs() <= 6.0;
+            let dekat =
+                ((p.x).powi(2) + (p.z - 5.0).powi(2)).sqrt() <= RADIUS_KELOMPOK && p.y.abs() <= 6.0;
             (p.tx.clone(), dekat, p.distrik, p.ruang)
         };
         let mut peserta: Vec<(i64, UnboundedSender<String>)> = Vec::new();
@@ -1051,8 +1045,7 @@ fn kelompok_gabung(state: &AppState, id: i64) {
 
     if !dekat_plaza_saya {
         let _ = tx_saya.send(
-            "N|galat|Misikelompok hanya di Plaza Pusat — berjalan ke pusat kota dulu."
-                .to_owned(),
+            "N|galat|Misi kelompok hanya di Plaza Pusat — berjalan ke pusat kota dulu.".to_owned(),
         );
         return;
     }

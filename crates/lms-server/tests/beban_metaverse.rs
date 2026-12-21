@@ -263,23 +263,14 @@ fn beban_20_klien_dunia_bersama() {
                  (id,nama,email,kata_sandi_hash,role,status,bio,kota,
                   avatar_pakaian,avatar_aksesori,avatar_topi)
                  VALUES(?1,?2,?3,'x','siswa','aktif','','',0,0,0)",
-                rusqlite::params![
-                    id,
-                    format!("Beban{i}"),
-                    format!("beban{i}@uji.id")
-                ],
+                rusqlite::params![id, format!("Beban{i}"), format!("beban{i}@uji.id")],
             )
             .expect("insert pengguna uji");
             conn.execute(
                 "INSERT OR IGNORE INTO sesi
                  (token,pengguna_id,csrf,dibuat_epoch,kedaluwarsa_epoch)
                  VALUES(?1,?2,'uji',?3,?4)",
-                rusqlite::params![
-                    format!("token-beban-{i}"),
-                    id,
-                    sekarang,
-                    sekarang + 86_400
-                ],
+                rusqlite::params![format!("token-beban-{i}"), id, sekarang, sekarang + 86_400],
             )
             .expect("insert sesi uji");
         }
@@ -301,16 +292,15 @@ fn beban_20_klien_dunia_bersama() {
     // Daftar online penuh di klien pertama.
     let o = klien[0]
         .tunggu(Duration::from_secs(5), |m| {
-            m.starts_with("O|")
-                && m.split('|').nth(1) == Some((JUMLAH + 1).to_string().as_str())
+            m.starts_with("O|") && m.split('|').nth(1) == Some((JUMLAH + 1).to_string().as_str())
         })
         .expect("O online penuh");
-    let jumlah_online: usize = o.split('|').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-    assert_eq!(
-        jumlah_online,
-        JUMLAH + 1,
-        "daftar online harus penuh: {o}"
-    );
+    let jumlah_online: usize = o
+        .split('|')
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    assert_eq!(jumlah_online, JUMLAH + 1, "daftar online harus penuh: {o}");
 
     // 2) Semua klien kecuali ke-21 bergerak di ruang 0; setiap klien
     //    harus menerima broadcast R dari sekitar (ambang konservatif).
@@ -345,7 +335,11 @@ fn beban_20_klien_dunia_bersama() {
     let d = klien[JUMLAH]
         .tunggu(Duration::from_secs(5), |m| m.starts_with("D|"))
         .expect("D distrik klien ke-21");
-    let ruang: u32 = d.split('|').nth(2).and_then(|s| s.parse().ok()).unwrap_or(99);
+    let ruang: u32 = d
+        .split('|')
+        .nth(2)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(99);
     assert_eq!(ruang, 1, "instance ke-21 harus ruang 1: {d}");
 
     // 4) Chat global diterima semua klien (lintas ruang).
