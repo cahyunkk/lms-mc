@@ -341,7 +341,15 @@ fn simpan_posisi(db: &rusqlite::Connection, id: i64, p: &PemainHub) {
          VALUES(?1,?2,?3,?4,?5,?6,?7,CURRENT_TIMESTAMP)
          ON CONFLICT(pengguna_id) DO UPDATE SET x=?2,y=?3,z=?4,heading=?5,
          distrik=?6,ruang=?7,diperbarui_pada=CURRENT_TIMESTAMP",
-        params![id, p.x, p.y, p.z, p.heading, p.distrik as i64, p.ruang as i64],
+        params![
+            id,
+            p.x,
+            p.y,
+            p.z,
+            p.heading,
+            p.distrik as i64,
+            p.ruang as i64
+        ],
     )
     .ok();
 }
@@ -374,7 +382,10 @@ pub async fn handler_ws(
     {
         let hub = state.metaverse.lock().unwrap();
         if hub.pemain.len() >= cap_global() && !admin {
-            return (StatusCode::SERVICE_UNAVAILABLE, "dunia penuh, coba lagi nanti")
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "dunia penuh, coba lagi nanti",
+            )
                 .into_response();
         }
     }
@@ -395,13 +406,7 @@ async fn sesi_dunia(state: AppState, socket: WebSocket, pengguna: Pengguna) {
         muat_posisi(&db, pengguna.id)
     };
     let (x0, y0, z0, heading0, distrik0) = match tersimpan {
-        Some((x, y, z, h, d)) => (
-            x,
-            y,
-            z,
-            h,
-            d.min(distrik_server().len().saturating_sub(1)),
-        ),
+        Some((x, y, z, h, d)) => (x, y, z, h, d.min(distrik_server().len().saturating_sub(1))),
         None => (0.0, 0.0, 5.0, 0.0, distrik_dari_posisi(0.0, 5.0)),
     };
 
@@ -462,8 +467,7 @@ async fn sesi_dunia(state: AppState, socket: WebSocket, pengguna: Pengguna) {
         escape(&nama_distrik)
     ));
     // Pemain sekitar (untuk avatar yang sudah ada).
-    for (id_lain, (nama, x, y, z, h, a)) in sekitar(&state, pengguna.id, distrik_saya, ruang_saya)
-    {
+    for (id_lain, (nama, x, y, z, h, a)) in sekitar(&state, pengguna.id, distrik_saya, ruang_saya) {
         let _ = tx.send(format!(
             "J|{}|{}|{}|{}|{}|{}|{}",
             id_lain,
@@ -632,12 +636,9 @@ async fn proses_teks(state: &AppState, id: i64, teks: &str) -> bool {
                 let jenis: u8 = bagian[1].parse().unwrap_or(0).min(9);
                 let hasil = {
                     let hub = state.metaverse.lock().unwrap();
-                    hub.pemain.get(&id).map(|p| {
-                        (
-                            p.nama.clone(),
-                            hub.lingkar_tx(id, p.distrik, p.ruang),
-                        )
-                    })
+                    hub.pemain
+                        .get(&id)
+                        .map(|p| (p.nama.clone(), hub.lingkar_tx(id, p.distrik, p.ruang)))
                 };
                 if let Some((nama, lingkar)) = hasil {
                     kirim_banyak(&lingkar, &format!("X|{}|{}|{}", id, escape(&nama), jenis));

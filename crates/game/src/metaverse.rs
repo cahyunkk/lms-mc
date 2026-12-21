@@ -984,16 +984,14 @@ impl Metaverse {
                     self.distrik = bagian[1].parse().unwrap_or(0);
                     self.ruang = bagian[2].parse().unwrap_or(0);
                     self.nama_distrik = unescape(bagian[3]);
-                    self.sistem.push_back(
-                        if self.ruang == 0 {
-                            format!("Masuk distrik {}.", self.nama_distrik)
-                        } else {
-                            format!(
-                                "Masuk distrik {} (ruang {}).",
-                                self.nama_distrik, self.ruang
-                            )
-                        },
-                    );
+                    self.sistem.push_back(if self.ruang == 0 {
+                        format!("Masuk distrik {}.", self.nama_distrik)
+                    } else {
+                        format!(
+                            "Masuk distrik {} (ruang {}).",
+                            self.nama_distrik, self.ruang
+                        )
+                    });
                     self.pangkas();
                 }
             }
@@ -1120,11 +1118,7 @@ impl Metaverse {
             "O" => {
                 if bagian.len() >= 2 {
                     let n: usize = bagian[1].parse().unwrap_or(0);
-                    self.online = bagian[2..]
-                        .iter()
-                        .take(n)
-                        .map(|s| unescape(s))
-                        .collect();
+                    self.online = bagian[2..].iter().take(n).map(|s| unescape(s)).collect();
                 }
             }
             "W" => {
@@ -1394,10 +1388,7 @@ pub fn gambar_metaverse(
         );
         // Titik status koneksi di kanan tombol.
         let (titik, warna) = match mv.status() {
-            Status::Terhubung => (
-                "●",
-                Color::new(0.4, 0.95, 0.5, 1.0),
-            ),
+            Status::Terhubung => ("●", Color::new(0.4, 0.95, 0.5, 1.0)),
             Status::Menyambung => ("◌", Color::new(0.95, 0.85, 0.4, 1.0)),
             Status::Mati => ("○", Color::new(0.95, 0.5, 0.4, 1.0)),
         };
@@ -1479,13 +1470,7 @@ pub fn gambar_metaverse(
 
     // Frasa cepat (utama untuk sentuh; desktop juga bisa diklik).
     for (i, r) in hud.frasa.iter().enumerate() {
-        draw_rectangle(
-            r.x,
-            r.y,
-            r.w,
-            r.h,
-            Color::new(0.12, 0.18, 0.14, 1.0),
-        );
+        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.12, 0.18, 0.14, 1.0));
         let label = potong(FRASA[i], 16);
         draw_text(
             &label,
@@ -1701,8 +1686,6 @@ pub fn gambar_metaverse(
         }
     }
 }
-
-
 
 // ----- Penyimpanan opsi (native: file simpanan; wasm: glue JS) -----
 
