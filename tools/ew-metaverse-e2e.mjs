@@ -223,8 +223,16 @@ try {
   const sB = await riwayat(cdpB, 't => t.startsWith("S|")');
   hasil.idA = idDariSapaan(sA);
   hasil.idB = idDariSapaan(sB);
-  hasil.jB_lihatA = (await riwayat(cdpB, `t => t.startsWith("J|${hasil.idA}|")`)).length > 0;
-  hasil.jA_lihatB = (await riwayat(cdpA, `t => t.startsWith("J|${hasil.idB}|")`)).length > 0;
+  hasil.jB_lihatA = false;
+  for (let i = 0; i < 24 && !hasil.jB_lihatA; i++) {
+    hasil.jB_lihatA = (await riwayat(cdpB, `t => t.startsWith("J|${hasil.idA}|")`)).length > 0;
+    if (!hasil.jB_lihatA) await sleep(250);
+  }
+  hasil.jA_lihatB = false;
+  for (let i = 0; i < 24 && !hasil.jA_lihatB; i++) {
+    hasil.jA_lihatB = (await riwayat(cdpA, `t => t.startsWith("J|${hasil.idB}|")`)).length > 0;
+    if (!hasil.jA_lihatB) await sleep(250);
+  }
   const oA = await riwayat(cdpA, 't => t.startsWith("O|")');
   hasil.onlineA = oA.length ? Number(oA[oA.length - 1].split('|')[1]) : 0;
   console.log('PROGRES: hadir A=' + hasil.idA + ' B=' + hasil.idB +
@@ -250,14 +258,29 @@ try {
   console.log('PROGRES: gerak G=' + gA.length + ' R(B) ' + hasil.rSebelum +
     ' -> ' + hasil.rSesudah + ' sync=' + hasil.gerakSync);
 
+  // A mundur 1 dtk (sama panjangnya dengan maju) supaya kembali ke radius
+  // Plaza Pusat — GABUNG di luar radius = N|galat, misi kelompok gagal.
+  await cdpA.hold('KeyS', 's', 1000);
+  await sleep(1200);
+  const gAkhir = await riwayat(cdpA, 't => t.startsWith("G|")');
+  hasil.posisiAkhir = (gAkhir[gAkhir.length - 1] || '').split('|').slice(1, 4).join(',');
+  console.log('PROGRES: A kembali, posisi akhir (' + hasil.posisiAkhir + ')');
+
   // 4) Chat lewat UI: buka panel (klik CHAT) + klik frasa cepat.
   const kTombol = await koordinat(cdpA, 64, (await koordinat(cdpA, 0, 0)).h - 37);
   await cdpA.click(kTombol.x, kTombol.y);
-  await sleep(500);
-  // frasa[0] = "Halo semua": rect (chat.x+22, chat.y+46, 132, 28) → pusat (112, h-120)
-  const kFrasa = await koordinat(cdpA, 112, (await koordinat(cdpA, 0, 0)).h - 120);
+  await sleep(800);
+  // frasa[0] = "Halo!": rect frasa[0] = (chat.x+10, chat.y+40, 122, 24) dan
+  // chat = (panel.x+8, panel.y+8) = (20, h-224) → pusat (83, h-172).
+  const kFrasa = await koordinat(cdpA, 83, (await koordinat(cdpA, 0, 0)).h - 172);
   await cdpA.click(kFrasa.x, kFrasa.y);
   await sleep(1200);
+  // Pesan keluar terakhir A (arah "->") — diagnosa bila frasa tak terkirim.
+  hasil.keluarA = await cdpA.ev(`(() => {
+    const f = document.getElementById('bingkai-game');
+    const r = (f && f.contentWindow && f.contentWindow.__ewWsRiwayat) || [];
+    return r.filter(x => x.arah === '->').slice(-6).map(x => x.teks);
+  })()`);
   hasil.chatKeB = (
     await riwayat(cdpB, 't => t.startsWith("C|global|") && t.includes("Halo!")')
   ).length;
@@ -269,20 +292,24 @@ try {
   // 5) Misi kelompok: klik GABUNG di dua klien (posisi masih plaza).
   //    panel.x = 50 (desktop) atau 541 (sempit) → dua kandidat x.
   async function klikGabung(cdp, riwayatFn) {
+    // Kandidat desktop dulu: tombol GABUNG (540..658, h-54..h-20) → pusat
+    // (599, h-37); kandidat sempit (1129) hanya bila N| sama sekali tak
+    // datang (klik mati). N| menunggal/sukses/galat = klik ter-registrasi —
+    // jangan tunggu "sukses" di klien pertama (pendapat = menunggu).
     for (const lx of [599, 1129]) {
       const k = await koordinat(cdp, lx, (await koordinat(cdp, 0, 0)).h - 37);
       await cdp.click(k.x, k.y);
-      await sleep(500);
+      await sleep(900);
       const n = await riwayatFn();
       if (n.length > 0) return true;
     }
     return false;
   }
-  hasil.gabungA = await klikGabung(cdpA,
-    () => riwayat(cdpA, 't => t.startsWith("N|") && t.includes("sukses")'));
-  hasil.gabungB = await klikGabung(cdpB,
-    () => riwayat(cdpB, 't => t.startsWith("N|") && t.includes("sukses")'));
+  hasil.gabungA = await klikGabung(cdpA, () => riwayat(cdpA, 't => t.startsWith("N|")'));
+  hasil.gabungB = await klikGabung(cdpB, () => riwayat(cdpB, 't => t.startsWith("N|")'));
   await sleep(1000);
+  hasil.N_A = await riwayat(cdpA, 't => t.startsWith("N|")');
+  hasil.N_B = await riwayat(cdpB, 't => t.startsWith("N|")');
   hasil.nA = await riwayat(cdpA, 't => t.startsWith("N|") && t.includes("sukses")');
   hasil.nB = await riwayat(cdpB, 't => t.startsWith("N|") && t.includes("sukses")');
   console.log('PROGRES: kelompok sukses A=' + hasil.nA.length + ' B=' + hasil.nB.length);
@@ -370,5 +397,8 @@ if (lulus) {
     ' reconnect=' + hasil.sambungUlang + ' posisiTersimpan=' + hasil.sTersimpan
   );
 }
+// Ringkasan satu baris dicetak TERAKHIR (sebelum status): langkah dump
+// memakai `tail | tac`, jadi baris terbaru yang tersimpan sebagai anotasi.
+console.log('HASIL_JSON ' + JSON.stringify(hasil));
 console.log(lulus ? 'METAVERSE_LULUS' : 'METAVERSE_GAGAL');
 process.exit(lulus ? 0 : 1);
