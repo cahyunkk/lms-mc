@@ -1055,7 +1055,10 @@ fn kelompok_gabung(state: &AppState, id: i64) {
         }
         (tx_saya, dekat_saya, peserta)
     };
-    println!("kelompok: id={id} dekat={dekat_plaza_saya} peserta={}", peserta.len());
+    println!(
+        "kelompok: id={id} dekat={dekat_plaza_saya} peserta={}",
+        peserta.len()
+    );
 
     if !dekat_plaza_saya {
         let _ = tx_saya.send(
