@@ -283,8 +283,8 @@ mod ws_native {
             .map_err(|e| format!("DNS: {e}"))?
             .next()
             .ok_or("alamat server kosong")?;
-        let mut stream =
-            TcpStream::connect_timeout(&alamat, Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        let mut stream = TcpStream::connect_timeout(&alamat, Duration::from_secs(5))
+            .map_err(|e| e.to_string())?;
         stream
             .set_read_timeout(Some(Duration::from_millis(60)))
             .ok();
@@ -351,8 +351,9 @@ mod ws_native {
             match stream.read(&mut temp) {
                 Ok(0) => return Err("koneksi ditutup server".into()),
                 Ok(n) => sisa.extend_from_slice(&temp[..n]),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlocked
-                    || e.kind() == std::io::ErrorKind::Timed =>
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlocked
+                        || e.kind() == std::io::ErrorKind::Timed =>
                 {
                     continue
                 }
@@ -385,7 +386,8 @@ mod ws_native {
                         }
                     }
                     0x8 => {
-                        let _ = stream.write_all(&bungkus_payload(0x8, &payload[..0.min(payload.len())]));
+                        let _ = stream
+                            .write_all(&bungkus_payload(0x8, &payload[..0.min(payload.len())]));
                         return Err("ditutup server".into());
                     }
                     0x9 => {
@@ -576,11 +578,7 @@ impl Metaverse {
         self.sembunyi_nama = sembunyi;
         self.bisu_chat = bisu;
         self.pemain_render = render.clamp(0, 2);
-        simpan_mv(
-            i32::from(sembunyi),
-            i32::from(bisu),
-            render.clamp(0, 2),
-        );
+        simpan_mv(i32::from(sembunyi), i32::from(bisu), render.clamp(0, 2));
     }
 
     /// Sambung ke server (token & url hanya dipakai transport native;
@@ -610,7 +608,9 @@ impl Metaverse {
             };
             let url = format!(
                 "{}/ws?token={}",
-                dasar.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1),
+                dasar
+                    .replacen("https://", "wss://", 1)
+                    .replacen("http://", "ws://", 1),
                 token
             );
             self.url_native = url.clone();
@@ -657,7 +657,12 @@ impl Metaverse {
                     )
                 } else {
                     // Segarkan token pada URL lama.
-                    let dasar_token = self.url_native.split("?token=").next().unwrap_or("").to_owned();
+                    let dasar_token = self
+                        .url_native
+                        .split("?token=")
+                        .next()
+                        .unwrap_or("")
+                        .to_owned();
                     format!("{dasar_token}?token={token}")
                 };
                 self.url_native = url.clone();
@@ -773,10 +778,7 @@ impl Metaverse {
 
         // 5) Sambung ulang otomatis (wasm; native ditangani jaga()).
         #[cfg(target_arch = "wasm32")]
-        if self.status() == Status::Mati
-            && self.sudah_sambung
-            && waktu >= self.coba_lagi_pada
-        {
+        if self.status() == Status::Mati && self.sudah_sambung && waktu >= self.coba_lagi_pada {
             self.coba_lagi_pada = waktu + RETRY_DETIK;
             {
                 let mut j = self.jaring.lock().unwrap();
@@ -863,7 +865,8 @@ impl Metaverse {
             return true;
         }
         if self.status() != Status::Terhubung {
-            self.sistem.push_back("Belum terhubung server dunia.".into());
+            self.sistem
+                .push_back("Belum terhubung server dunia.".into());
             self.pangkas();
             self.chat_kotak.clear();
             return false;
@@ -894,7 +897,8 @@ impl Metaverse {
         // Gesture diri sendiri ikut tampil lewat jalur X? Tidak —
         // server menyiarkan ke lingkar; pengirim tidak termasuk.
         // Tampilkan lokal:
-        self.sistem.push_back(format!("Emote #{} dikirim.", jenis + 1));
+        self.sistem
+            .push_back(format!("Emote #{} dikirim.", jenis + 1));
         self.pangkas();
     }
 
@@ -908,7 +912,8 @@ impl Metaverse {
     /// Tekan "Gabung" misi kelompok (Plaza Pusat).
     pub fn gabung_kelompok(&mut self) {
         if self.status() != Status::Terhubung {
-            self.sistem.push_back("Belum terhubung server dunia.".into());
+            self.sistem
+                .push_back("Belum terhubung server dunia.".into());
             self.pangkas();
             return;
         }
