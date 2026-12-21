@@ -316,8 +316,10 @@ fn beban_20_klien_dunia_bersama() {
 
     // 2) Semua klien kecuali ke-21 bergerak di ruang 0; setiap klien
     //    harus menerima broadcast R dari sekitar (ambang konservatif).
+    //    CATATAN: x dijaga < 2.0 — pusat "Galeri & Kios" ada di (4,5),
+    //    jadi x ≥ 2.1 membuat pemain pindah distrik (lingkar menyusut).
     for i in 0..JUMLAH {
-        klien[i].kirim(&format!("G|{}|0|5|0|1", 1.0 + i as f32 * 0.1));
+        klien[i].kirim(&format!("G|{}|0|5|0|1", 0.1 + i as f32 * 0.05));
     }
     let mulai = Instant::now();
     let mut jumlah_r_min = usize::MAX;
