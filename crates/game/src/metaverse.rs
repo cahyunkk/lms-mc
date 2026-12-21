@@ -1321,7 +1321,7 @@ pub fn gambar_metaverse(
                 continue;
             }
             let nama = potong(&p.nama, 18);
-            let ukuran = measure_text(Some(&nama), None, 17.0, 1.0);
+            let ukuran = measure_text(&nama, None, 17, 1.0);
             let x = sx - ukuran.width / 2.0;
             draw_rectangle(
                 x - 5.0,
@@ -1378,7 +1378,7 @@ pub fn gambar_metaverse(
             Color::new(0.45, 0.72, 0.30, 1.0),
         );
         let label = if mode_sentuh { "CHAT" } else { "CHAT (Enter)" };
-        let uk = measure_text(Some(label), None, 15.0, 1.0);
+        let uk = measure_text(label, None, 15, 1.0);
         draw_text(
             label,
             hud.tombol.x + (hud.tombol.w - uk.width).max(4.0) / 2.0,
@@ -1506,7 +1506,7 @@ pub fn gambar_metaverse(
     }
     for baris in tampil {
         let teks = format!("[{}] {}: {}", baris.kanal, baris.dari, baris.teks);
-        let teks = if measure_text(Some(&teks), None, 14.0, 1.0).width > lebar_log {
+        let teks = if measure_text(&teks, None, 14, 1.0).width > lebar_log {
             let potong_lebar = (lebar_log / 7.0) as usize;
             format!("{}…", potong(&teks, potong_lebar.max(8)))
         } else {
@@ -1525,7 +1525,7 @@ pub fn gambar_metaverse(
     // Pesan sistem (2 terakhir) di atas panel.
     for (i, s) in mv.sistem.iter().rev().take(2).enumerate() {
         let teks = potong(s, 72);
-        let uk = measure_text(Some(&teks), None, 14.0, 1.0);
+        let uk = measure_text(&teks, None, 14, 1.0);
         let sy = hud.panel.y - 10.0 - i as f32 * 20.0;
         draw_rectangle(
             hud.panel.x,
@@ -1572,7 +1572,7 @@ pub fn gambar_metaverse(
         warna_isi,
     );
     if (waktu * 2.0) % 2.0 < 1.0 {
-        let uk = measure_text(Some(&isi_terbatas), None, 15.0, 1.0);
+        let uk = measure_text(&isi_terbatas, None, 15, 1.0);
         draw_text(
             "_",
             hud.kotak.x + 10.0 + uk.width,
@@ -1593,7 +1593,7 @@ pub fn gambar_metaverse(
     } else {
         "KIRIM (Enter)".to_owned()
     };
-    let uk_kirim = measure_text(Some(&label_kirim), None, 14.0, 1.0);
+    let uk_kirim = measure_text(&label_kirim, None, 14, 1.0);
     draw_text(
         &label_kirim,
         hud.kirim.x + (hud.kirim.w - uk_kirim.width).max(4.0) / 2.0,
