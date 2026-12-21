@@ -750,6 +750,27 @@ fn gerak(state: &AppState, id: i64, x: f32, y: f32, z: f32, heading: f32, anim: 
                 anim
             ),
         );
+        // Anggota distrik baru → pemain yang pindah: tanpa ini pemain tak
+        // pernah menerima J untuk yang sudah ada di sana (avatar hilang
+        // selamanya sampai saling menyentuh distrik lagi).
+        let anggota_baru: Vec<(i64, String, f32, f32, f32, f32, u8)> = hub
+            .pemain
+            .iter()
+            .filter(|(pid, p)| **pid != id && p.distrik == distrik_baru && p.ruang == ruang_baru)
+            .map(|(pid, p)| (*pid, p.nama.clone(), p.x, p.y, p.z, p.heading, p.anim))
+            .collect();
+        for (id_lain, nama_lain, x_lain, y_lain, z_lain, h_lain, a_lain) in anggota_baru {
+            let _ = tx_saya.send(format!(
+                "J|{}|{}|{}|{}|{}|{}|{}",
+                id_lain,
+                escape(&nama_lain),
+                x_lain,
+                y_lain,
+                z_lain,
+                h_lain,
+                a_lain
+            ));
+        }
     }
 }
 

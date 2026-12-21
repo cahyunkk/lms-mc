@@ -190,6 +190,60 @@ function riwayat(cdp, pred) {
   })()`);
 }
 
+/** Bawa pemain ke pusat Plaza Pusat (0,5) memakai keyboard saja (Q/E putar
+ *  kamera 1.9 rad/dtk, W maju 4.317 m/dtk) — jarak harus < 8 m sebelum misi
+ *  kelompok (radius server 10 m). Kalibrasi arah jalan pertama dari Δ posisi
+ *  G, lalu iterasi: putar menuju target, maju setengah jarak (maks 900 ms).
+ *  Mengembalikan {jarak, langkah, pos} jarak akhir ke pusat. */
+async function jalanKePusat(cdp) {
+  let info = { jarak: 999, langkah: 0, pos: '?' };
+  const bacaG = async () => {
+    const g = await riwayat(cdp, 't => t.startsWith("G|")');
+    const t = g[g.length - 1];
+    if (!t) return null;
+    const p = t.split('|');
+    return { x: Number(p[1]), z: Number(p[3]), h: Number(p[4]) };
+  };
+  // Kalibrasi: maju sebentar untuk tahu arah maju kamera saat ini.
+  let sebelum = await bacaG();
+  if (!sebelum) return info;
+  await cdp.hold('KeyW', 'w', 250);
+  await sleep(350);
+  let sesudah = await bacaG();
+  let kNow = sebelum.h; // fallback bila G tak berubah (mentok)
+  if (sesudah && Math.hypot(sesudah.x - sebelum.x, sesudah.z - sebelum.z) > 0.2) {
+    // maju = (-sin k, -cos k) → k = atan2(-dx, -dz)
+    kNow = Math.atan2(-(sesudah.x - sebelum.x), -(sesudah.z - sebelum.z));
+  }
+  for (let i = 0; i < 16; i++) {
+    const g = await bacaG();
+    if (!g) break;
+    const dx = 0 - g.x;
+    const dz = 5 - g.z;
+    const jarak = Math.hypot(dx, dz);
+    info = { jarak: Number(jarak.toFixed(2)), langkah: i, pos: `${g.x.toFixed(1)},${g.z.toFixed(1)}` };
+    if (jarak < 8) return info;
+    const kTujuan = Math.atan2(-dx, -dz);
+    let err = kTujuan - kNow;
+    while (err > Math.PI) err -= 2 * Math.PI;
+    while (err < -Math.PI) err += 2 * Math.PI;
+    if (Math.abs(err) > 0.3) {
+      // Q memundurkan sudut, E menaikkan (1.9 rad/dtk); kamera mengejar
+      // target secara eksponensial — beri waktu 400 ms.
+      const putarMs = Math.min(1400, (Math.abs(err) / 1.9) * 1000 * 1.15);
+      await cdp.hold(err > 0 ? 'KeyE' : 'KeyQ', err > 0 ? 'e' : 'q', Math.round(putarMs));
+      await sleep(450);
+      kNow += err;
+    } else {
+      const jalanMs = Math.min(900, Math.max(300, ((jarak - 4) / 4.317) * 1000));
+      await cdp.hold('KeyW', 'w', Math.round(jalanMs));
+      await sleep(350);
+      kNow = kTujuan;
+    }
+  }
+  return info;
+}
+
 /** Kirim pesan protokol mentah lewat socket glue (fallback bila klik kanvas
  *  tak ter-registrasi; status WS harus 2). */
 async function kirimMentah(cdp, teks) {
@@ -272,6 +326,14 @@ try {
   console.log('PROGRES: gerak G=' + gA.length + ' R(B) ' + hasil.rSebelum +
     ' -> ' + hasil.rSesudah + ' sync=' + hasil.gerakSync +
     ' posisi=(' + hasil.posisiAkhir + ')');
+
+  // 3b) Bawa dua pemain ke pusat Plaza (0,5) — spawn aman game berada ~13.5 m
+  //     dari pusat, di luar radius kelompok 10 m (N|galat bila tanpa ini).
+  hasil.jalanA = await jalanKePusat(cdpA);
+  await fokusKanvas(cdpB); // keyboard B hanya sampai bila fokus iframe B
+  hasil.jalanB = await jalanKePusat(cdpB);
+  console.log('PROGRES: jalan ke pusat A=' + JSON.stringify(hasil.jalanA) +
+    ' B=' + JSON.stringify(hasil.jalanB));
 
   // 4) Chat lewat UI: buka panel (klik CHAT) + klik frasa cepat.
   const kTombol = await koordinat(cdpA, 64, (await koordinat(cdpA, 0, 0)).h - 37);
