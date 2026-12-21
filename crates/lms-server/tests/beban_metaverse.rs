@@ -324,12 +324,37 @@ fn beban_20_klien_dunia_bersama() {
     let mut jumlah_r_total = 0usize;
     let mut r_per_klien = Vec::new();
     let mut w_per_klien = Vec::new();
+    let mut r_waktu = Vec::new();
     for i in 0..JUMLAH {
-        let pesan = klien[i].kumpulkan(Duration::from_millis(1500));
-        let r = pesan.iter().filter(|m| m.starts_with("R|")).count();
-        let w = pesan.iter().filter(|m| m.starts_with("W|")).count();
+        // Kolektor berstempel waktu: kapan R pertama/terakhir sampai.
+        let batas = Instant::now() + Duration::from_millis(1500);
+        let mut r = 0usize;
+        let mut w = 0usize;
+        let mut pertama: Option<std::time::Duration> = None;
+        let mut terakhir = std::time::Duration::ZERO;
+        let mut total_frame = 0usize;
+        while Instant::now() < batas {
+            match klien[i].frame_berikut() {
+                Some((0x1, p)) => {
+                    total_frame += 1;
+                    let t = mulai.elapsed();
+                    if p.starts_with(b"R|") {
+                        r += 1;
+                        if pertama.is_none() {
+                            pertama = Some(t);
+                        }
+                        terakhir = t;
+                    } else if p.starts_with(b"W|") {
+                        w += 1;
+                    }
+                }
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(15)),
+            }
+        }
         r_per_klien.push(r);
         w_per_klien.push(w);
+        r_waktu.push((pertama, terakhir, total_frame));
         jumlah_r_min = jumlah_r_min.min(r);
         jumlah_r_total += r;
     }
@@ -338,6 +363,11 @@ fn beban_20_klien_dunia_bersama() {
         "catatan: broadcast gerak: R per klien={r_per_klien:?} W={w_per_klien:?} \
          min={jumlah_r_min} total={jumlah_r_total} dalam {durasi_broadcast:.2?}"
     );
+    for (i, (p, t, n)) in r_waktu.iter().enumerate() {
+        println!(
+            "catatan: klien{i} terima {n} frame; R pertama={p:?} terakhir={t:?}"
+        );
+    }
     assert!(
         jumlah_r_min >= JUMLAH - 5,
         "minimal R per klien {jumlah_r_min} (harap ≥ {})",
