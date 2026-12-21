@@ -971,9 +971,12 @@ impl Metaverse {
                     let y: f32 = bagian[4].parse().unwrap_or(0.0);
                     let z: f32 = bagian[5].parse().unwrap_or(0.0);
                     self.ada_posisi_server = bagian[6] == "1";
-                    if self.ada_posisi_server {
-                        self.posisi_server = Some((x, y, z));
-                    }
+                    // Posisi server selalu disimpan: fresh join memakai spawn
+                    // server (pusat plaza) supaya klien dan server satu titik —
+                    // tanpa ini klien berdiri di TITIK_SPAWN aman (11.5,12.4),
+                    // ~13.5 m dari pusat, di luar radius misi kelompok. Penerapan
+                    // di main dikecualikan untuk deep-link ?misi.
+                    self.posisi_server = Some((x, y, z));
                     self.sistem
                         .push_back(format!("Terhubung dunia sebagai {}.", unescape(bagian[2])));
                     self.pangkas();

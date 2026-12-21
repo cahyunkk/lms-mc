@@ -5159,8 +5159,13 @@ async fn main() {
             kecepatan_y = 0.0;
         }
         if let Some((sx, sy, sz)) = metaverse.ambil_posisi_server() {
-            if !metaverse.pernah_kirim_gerak {
-                // Posisi terakhir dipulihkan hanya saat awal sesi.
+            // Posisi terakhir dipulihkan hanya saat awal sesi. Fresh join
+            // (tanpa simpanan) juga memakai spawn server agar titik klien =
+            // titik server (pusat plaza, distrik & radius kelompok konsisten);
+            // deep-link ?misi tetap memakai spawn misi, jangan digeser.
+            if !metaverse.pernah_kirim_gerak
+                && (metaverse.ada_posisi_server || misi_aktif.is_none())
+            {
                 pemain = vec3(sx, sy, sz);
                 kamera_halus = None;
             }
