@@ -343,6 +343,8 @@ try {
   hasil.rSebelum = rSebelum.length;
   hasil.rSesudah = rSesudah.length;
   hasil.posisiAkhir = gTerakhir.split('|').slice(1, 4).join(',');
+  hasil.gPertama = gPertama.split('|').slice(1, 4).join(',');
+  hasil.gJumlah = gA.length;
   console.log('PROGRES: gerak G=' + gA.length + ' R(B) ' + hasil.rSebelum +
     ' -> ' + hasil.rSesudah + ' sync=' + hasil.gerakSync +
     ' posisi=(' + hasil.posisiAkhir + ')');

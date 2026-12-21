@@ -523,6 +523,10 @@ pub struct Metaverse {
     pub pernah_kirim_gerak: bool,
     /// Posisi spawn dari server sudah dipakai sekali (awal sesi saja).
     pub spawn_diterapkan: bool,
+    /// Sapaan server (S) sudah diproses — G baru boleh mengalir.
+    s_diterima: bool,
+    /// Waktu poll pertama (timeout bila server tak pernah kirim S/offline).
+    pertama_poll: Option<f64>,
 
     // Opsi tampilan (disimpan lokal; 0=normal,1=jauh,2=mati utk render).
     pub sembunyi_nama: bool,
@@ -560,6 +564,8 @@ impl Metaverse {
             terakhir_kirim: 0.0,
             pernah_kirim_gerak: false,
             spawn_diterapkan: false,
+            s_diterima: false,
+            pertama_poll: None,
             sembunyi_nama: false,
             bisu_chat: false,
             pemain_render: 0,
@@ -700,6 +706,7 @@ impl Metaverse {
     /// Tarik pesan masuk dari transport + jalankan tick (kirim gerak
     /// berjata + animasi remote). Panggil SEKALI per frame.
     pub fn poll(&mut self, dt: f32, waktu: f64) {
+        let t0 = *self.pertama_poll.get_or_insert(waktu);
         // 1) Pindahkan antrean masuk.
         #[cfg(target_arch = "wasm32")]
         {
@@ -755,16 +762,21 @@ impl Metaverse {
             p.emote_sisa = (p.emote_sisa - dt).max(0.0);
         }
 
-        // 3) Kirim gerak berjata ±15 Hz.
-        if let Some((x, y, z, h, anim)) = self.gerak_antre {
-            if waktu - self.terakhir_kirim >= KECEPATAN_KIRIM_GERAK {
-                self.terakhir_kirim = waktu;
-                self.gerak_antre = None;
-                self.pernah_kirim_gerak = true;
-                let pesan = format!("G|{}|{}|{}|{}|{}", x, y, z, h, anim);
-                let mut j = self.jaring.lock().unwrap();
-                if j.keluar.len() < 64 {
-                    j.keluar.push_back(pesan);
+        // 3) Kirim gerak berjata ±15 Hz. Tahan G pertama sampai S diproses
+        // (timeout 3 dtk bila offline): bila G keluar sebelum S, posisi
+        // server jadi spawn game (TITIK_SPAWN), lalu spawn pusat plaza dari S
+        // ditolak sebagai teleport dan dikoreksi W| balik ke TITIK_SPAWN.
+        if self.s_diterima || waktu - t0 > 3.0 {
+            if let Some((x, y, z, h, anim)) = self.gerak_antre {
+                if waktu - self.terakhir_kirim >= KECEPATAN_KIRIM_GERAK {
+                    self.terakhir_kirim = waktu;
+                    self.gerak_antre = None;
+                    self.pernah_kirim_gerak = true;
+                    let pesan = format!("G|{}|{}|{}|{}|{}", x, y, z, h, anim);
+                    let mut j = self.jaring.lock().unwrap();
+                    if j.keluar.len() < 64 {
+                        j.keluar.push_back(pesan);
+                    }
                 }
             }
         }
@@ -980,6 +992,7 @@ impl Metaverse {
                     // ~13.5 m dari pusat, di luar radius misi kelompok. Penerapan
                     // di main dikecualikan untuk deep-link ?misi.
                     self.posisi_server = Some((x, y, z));
+                    self.s_diterima = true;
                     self.sistem
                         .push_back(format!("Terhubung dunia sebagai {}.", unescape(bagian[2])));
                     self.pangkas();
