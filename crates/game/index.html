@@ -252,17 +252,17 @@ function ewB64(teks) {
 function ewProxyAplikasi() {
   return window.location.hostname === "appassets.androidplatform.net";
 }
-function ewApiFetch(path, obj) {
+function ewApiFetch(path, obj, signal) {
   var url = EW_API_BASE + path;
   var headers = {"Content-Type": "application/json", "X-EW-Event": "1"};
   var token = ewToken();
   if (token) { headers["Authorization"] = "Bearer " + token; }
-  var opt = {method: "POST", headers: headers};
+  var opt = {method: "POST", headers: headers, credentials: "same-origin"};
+  if (signal) { opt.signal = signal; }
   if (ewProxyAplikasi()) {
     headers["X-EW-Body"] = ewB64(JSON.stringify(obj));
   } else {
     opt.body = JSON.stringify(obj);
-    opt.credentials = "same-origin";
   }
   return fetch(url, opt);
 }
@@ -913,10 +913,9 @@ miniquad_add_plugin({register_plugin: function(io) {
     ewSimpanAvatar(warna, aksesori, topi);
   };
   // --- Dunia bersama multiplayer (metaverse): WebSocket ke /ws ---
-  // Transport web/APK: browser membuat koneksi; token dibaca dari
-  // localStorage namespace pengguna (sama dengan ewApiFetch), basis
-  // URL dari ?api= / localStorage ew-server (proxy APK) / origin.
-  var ewWs = {sock: null, antre: [], status: 0};
+  // Transport web/APK: sesi cookie/Bearer ditukar lewat POST terlebih
+  // dahulu; hanya tiket sekali pakai yang boleh berada di URL /ws.
+  var ewWs = {sock: null, antre: [], status: 0, minta: null};
   // Cermin untuk uji e2e: status + riwayat pesan masuk/keluar.
   window.__ewWs = ewWs;
   window.__ewWsRiwayat = [];
@@ -928,26 +927,48 @@ miniquad_add_plugin({register_plugin: function(io) {
     if (EW_API_BASE) {
       return EW_API_BASE.replace(/^http/, "ws") + "/ws";
     }
-    try {
-      var s = window.localStorage.getItem("ew-server");
-      if (s && /^https?:\/\//.test(s)) {
-        return s.replace(/\/+$/, "").replace(/^http/, "ws") + "/ws";
-      }
-    } catch (e) {}
+    if (ewProxyAplikasi()) {
+      try {
+        var s = window.localStorage.getItem("ew-server");
+        if (s && /^https?:\/\//.test(s)) {
+          return s.replace(/\/+$/, "").replace(/^http/, "ws") + "/ws";
+        }
+      } catch (e) {}
+    }
     var protokol = window.location.protocol === "https:" ? "wss:" : "ws:";
     return protokol + "//" + window.location.host + "/ws";
   }
   io.env.ew_ws_buka = function() {
-    try {
-      if (ewWs.sock && (ewWs.status === 1 || ewWs.status === 2)) { return 0; }
-      var token = ewToken();
-      if (!token) { ewWs.status = -1; return -1; }
-      var ws = new WebSocket(ewWsUrl() + "?token=" + encodeURIComponent(token));
+    if (ewWs.minta || (ewWs.sock && (ewWs.status === 1 || ewWs.status === 2))) { return 0; }
+    if (ewWs.sock) { try { ewWs.sock.close(); } catch (e) {} ewWs.sock = null; }
+    ewWs.status = 1;
+    ewWs.antre = [];
+    ewWs.galat = null;
+    var kendali = typeof AbortController === "function" ? new AbortController() : null;
+    var permintaan = {kendali: kendali, timer: null};
+    ewWs.minta = permintaan;
+    var timer = window.setTimeout(function() {
+      if (kendali) { kendali.abort(); }
+      else if (ewWs.minta === permintaan) { ewWs.minta = null; ewWs.status = -1; }
+    }, 8000);
+    permintaan.timer = timer;
+    Promise.resolve().then(function() {
+      return ewApiFetch("/api/ws-tiket", {}, kendali ? kendali.signal : null);
+    }).then(function(r) {
+      if (!r.ok) { throw new Error("Tiket WebSocket ditolak (HTTP " + r.status + ")."); }
+      return r.json();
+    }).then(function(j) {
+      if (ewWs.minta !== permintaan) { return; }
+      if (!j || j.ok !== true || typeof j.tiket !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(j.tiket)) {
+        throw new Error("Server tidak mengembalikan tiket WebSocket.");
+      }
+      window.clearTimeout(timer);
+      var ws = new WebSocket(ewWsUrl() + "?tiket=" + encodeURIComponent(j.tiket));
+      ewWs.minta = null;
       ewWs.sock = ws;
-      ewWs.status = 1;
-      ewWs.antre = [];
       ws.onopen = function() { if (ewWs.sock === ws) { ewWs.status = 2; } };
       ws.onmessage = function(ev) {
+        if (ewWs.sock !== ws) { return; }
         var teks = String(ev.data);
         ewWsCatat("<-", teks);
         ewWs.antre.push(teks);
@@ -957,8 +978,14 @@ miniquad_add_plugin({register_plugin: function(io) {
         if (ewWs.sock === ws) { ewWs.sock = null; ewWs.status = 0; }
       };
       ws.onerror = function() { if (ewWs.sock === ws) { ewWs.status = -1; } };
-      return 0;
-    } catch (e) { ewWs.status = -1; return -1; }
+    }).catch(function(e) {
+      window.clearTimeout(timer);
+      if (ewWs.minta !== permintaan) { return; }
+      ewWs.minta = null;
+      ewWs.status = -1;
+      ewWs.galat = String(e && e.message ? e.message : e);
+    });
+    return 0;
   };
   io.env.ew_ws_status = function() { return ewWs.status | 0; };
   io.env.ew_ws_kirim = function(ptr, panjang) {
@@ -983,6 +1010,11 @@ miniquad_add_plugin({register_plugin: function(io) {
     return n;
   };
   io.env.ew_ws_tutup = function() {
+    if (ewWs.minta) {
+      if (ewWs.minta.kendali) { ewWs.minta.kendali.abort(); }
+      window.clearTimeout(ewWs.minta.timer);
+      ewWs.minta = null;
+    }
     try { if (ewWs.sock) { ewWs.sock.close(); } } catch (e) {}
     ewWs.sock = null;
     ewWs.status = 0;

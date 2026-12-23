@@ -1,7 +1,7 @@
 //! Dunia bersama multiplayer (metaverse Entrepreneur World).
 //!
-//! Hub WebSocket di `/ws`: login memakai token LMS yang sama
-//! (`pengguna_dari_token`), lalu semua pesan teks dipisah `|` dengan
+//! Hub WebSocket di `/ws`: tiket sekali pakai dari sesi LMS yang sama
+//! (`POST /api/ws-tiket`), lalu semua pesan teks dipisah `|` dengan
 //! escape `\`→`\\`, `|`→`\p`, newline→`\n` (protokol ringan tanpa
 //! dependensi JSON di klien game). C→S: `G` gerak, `K` chat, `E` emote,
 //! `P` profil, `A` aksi (misalnya misi kelompok), `Q` keluar. S→C:
@@ -15,19 +15,26 @@
 //! terakhir dipersistensikan ke `dunia_posisi`.
 
 use std::collections::{HashMap, VecDeque};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::{ConnectInfo, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use axum::Json;
 use futures_util::{SinkExt, StreamExt};
-use rusqlite::params;
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::Serialize;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-use crate::{epoch_sekarang, notifikasi, pengguna_dari_token, AppState, Pengguna};
+use crate::{
+    batas_lolos, epoch_sekarang, ip_klien, notifikasi, origin_ok, pengguna_dari_auth,
+    pengguna_dari_token, token_bearer, token_cookie, AppState, Pengguna,
+};
 
 /// Batas pemain per ruang/instance distrik (target performa ≥20).
 const CAP_RUANG: usize = 20;
@@ -47,6 +54,12 @@ const RADIUS_KELOMPOK: f32 = 10.0;
 const HADIAH_KELOMPOK: i64 = 25;
 /// Jendela (detik) peserta menekan "gabung" agar dihitung bersama.
 const JENDULA_KELOMPOK: i64 = 20;
+/// Hari LMS mengikuti WITA (Samarinda, UTC+8), bukan hari UTC.
+const OFFSET_HARI_KELOMPOK: i64 = 8 * 3600;
+/// Umur tiket WebSocket (detik); tidak menggantikan sesi LMS.
+const UMUR_TIKET_WS: i64 = 60;
+/// Riwayat tiket bekas/kedaluwarsa disimpan sebentar untuk pesan yang jelas.
+const SIMPAN_TIKET_WS: i64 = 300;
 
 /// Nomor sesi unik (menjaga sesi lama tidak menghapus sesi baru saat
 /// akun yang sama login dua kali).
@@ -328,7 +341,14 @@ pub fn inisialisasi(conn: &rusqlite::Connection) {
             pelapor_id INTEGER NOT NULL,
             terlapor_id INTEGER NOT NULL,
             alasan TEXT NOT NULL,
-            dibuat_pada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
+            dibuat_pada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+         CREATE TABLE IF NOT EXISTS ws_tiket(
+            tiket TEXT PRIMARY KEY,
+            pengguna_id INTEGER NOT NULL REFERENCES pengguna(id),
+            sesi_token TEXT NOT NULL REFERENCES sesi(token) ON DELETE CASCADE,
+            kedaluwarsa_epoch INTEGER NOT NULL,
+            dipakai_pada INTEGER);
+         CREATE INDEX IF NOT EXISTS ws_tiket_kedaluwarsa ON ws_tiket(kedaluwarsa_epoch);",
     )
     .expect("gagal membuat tabel dunia bersama");
 }
@@ -363,19 +383,246 @@ fn muat_posisi(db: &rusqlite::Connection, id: i64) -> Option<(f32, f32, f32, f32
     .ok()
 }
 
-/// Handler HTTP: autentikasi token dari query `?token=` lalu upgrade WS.
-/// Token dipakai karena browser tidak bisa menyisipkan header
-/// Authorization pada handshake WebSocket.
+#[derive(Serialize)]
+struct BalasTiket {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tiket: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kedaluwarsa_dalam: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pesan: Option<String>,
+}
+
+fn balas_tiket(status: StatusCode, tiket: Option<String>, pesan: Option<&str>) -> Response {
+    let mut resp = Json(BalasTiket {
+        ok: status == StatusCode::OK,
+        kedaluwarsa_dalam: tiket.as_ref().map(|_| UMUR_TIKET_WS),
+        tiket,
+        pesan: pesan.map(str::to_owned),
+    })
+    .into_response();
+    *resp.status_mut() = status;
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        resp.headers_mut()
+            .insert(header::RETRY_AFTER, "60".parse().unwrap());
+    }
+    resp
+}
+
+/// Format URL-safe; penerbitan memakai UUID v4 acak 122-bit, bukan token LMS.
+fn tiket_aman(tiket: &str) -> bool {
+    (8..=128).contains(&tiket.len())
+        && tiket
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn bersihkan_tiket(db: &Connection, sekarang: i64) -> rusqlite::Result<()> {
+    db.execute(
+        "DELETE FROM ws_tiket WHERE kedaluwarsa_epoch<=?1",
+        params![sekarang - SIMPAN_TIKET_WS],
+    )?;
+    Ok(())
+}
+
+/// POST /api/ws-tiket — tukar sesi LMS yang sudah login (cookie website
+/// atau Bearer shell/APK/EXE) menjadi tiket pendek. Tidak ada akun/DB baru.
+pub async fn handler_ws_tiket(
+    State(state): State<AppState>,
+    ConnectInfo(alamat): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let ip = ip_klien(&state, &headers, alamat);
+    if !batas_lolos(&state, &[("ws-tiket-ip", ip, 120, 60)]) {
+        return balas_tiket(
+            StatusCode::TOO_MANY_REQUESTS,
+            None,
+            Some("Terlalu banyak permintaan tiket. Coba lagi sebentar."),
+        );
+    }
+    let Some((pengguna, via_bearer)) = pengguna_dari_auth(&state, &headers) else {
+        return balas_tiket(
+            StatusCode::UNAUTHORIZED,
+            None,
+            Some("Sesi LMS tidak valid. Masuk lagi."),
+        );
+    };
+    if !via_bearer && !origin_ok(&headers) {
+        return balas_tiket(
+            StatusCode::FORBIDDEN,
+            None,
+            Some("Asal permintaan tiket tidak diizinkan."),
+        );
+    }
+    if !batas_lolos(
+        &state,
+        &[("ws-tiket-akun", pengguna.id.to_string(), 20, 60)],
+    ) {
+        return balas_tiket(
+            StatusCode::TOO_MANY_REQUESTS,
+            None,
+            Some("Terlalu banyak permintaan tiket untuk akun ini. Coba lagi sebentar."),
+        );
+    }
+    let Some(sesi) = token_bearer(&headers).or_else(|| token_cookie(&headers)) else {
+        return balas_tiket(
+            StatusCode::UNAUTHORIZED,
+            None,
+            Some("Sesi LMS tidak valid. Masuk lagi."),
+        );
+    };
+    let sekarang = epoch_sekarang();
+    let mut db = state.db.lock().unwrap();
+    match terbitkan_tiket(&mut db, pengguna.id, &sesi, sekarang) {
+        Ok(tiket) => balas_tiket(StatusCode::OK, Some(tiket), None),
+        Err(e) => {
+            eprintln!(
+                "level=error event=tiket_ws_terbit_gagal pengguna={} galat={e}",
+                pengguna.id
+            );
+            balas_tiket(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                None,
+                Some("Tiket WebSocket tidak dapat dibuat. Coba lagi."),
+            )
+        }
+    }
+}
+
+fn terbitkan_tiket(
+    db: &mut Connection,
+    pengguna: i64,
+    sesi: &str,
+    sekarang: i64,
+) -> rusqlite::Result<String> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    bersihkan_tiket(&tx, sekarang)?;
+    let tiket = uuid::Uuid::new_v4().to_string();
+    tx.execute(
+        "INSERT INTO ws_tiket(tiket,pengguna_id,sesi_token,kedaluwarsa_epoch)
+         VALUES(?1,?2,?3,?4)",
+        params![tiket, pengguna, sesi, sekarang + UMUR_TIKET_WS],
+    )?;
+    tx.commit()?;
+    Ok(tiket)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum GalatTiket {
+    TidakValid,
+    Bekas,
+    Kedaluwarsa,
+    Sesi,
+    Db,
+}
+
+impl GalatTiket {
+    fn pesan(&self) -> &'static str {
+        match self {
+            Self::TidakValid => "Tiket WebSocket tidak valid. Minta tiket baru.",
+            Self::Bekas => "Tiket WebSocket sudah dipakai. Minta tiket baru.",
+            Self::Kedaluwarsa => "Tiket WebSocket kedaluwarsa. Minta tiket baru.",
+            Self::Sesi => "Sesi LMS tidak valid. Masuk lagi.",
+            Self::Db => "Tiket WebSocket tidak dapat diperiksa. Coba lagi.",
+        }
+    }
+}
+
+/// `pakai=false` memeriksa tiket tanpa menandainya bila GET bukan upgrade.
+/// Transaksi IMMEDIATE membuat dua handshake bersamaan hanya punya satu pemenang.
+fn tukar_tiket(
+    db: &mut Connection,
+    tiket: &str,
+    sekarang: i64,
+    pakai: bool,
+) -> Result<(i64, String), GalatTiket> {
+    if !tiket_aman(tiket) {
+        return Err(GalatTiket::TidakValid);
+    }
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| GalatTiket::Db)?;
+    let baris: Option<(i64, String, i64, Option<i64>)> = tx
+        .query_row(
+            "SELECT pengguna_id,sesi_token,kedaluwarsa_epoch,dipakai_pada FROM ws_tiket WHERE tiket=?1",
+            params![tiket],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(|_| GalatTiket::Db)?;
+    let Some((pengguna, sesi, kedaluwarsa, dipakai)) = baris else {
+        return Err(GalatTiket::TidakValid);
+    };
+    if dipakai.is_some() {
+        return Err(GalatTiket::Bekas);
+    }
+    if kedaluwarsa <= sekarang {
+        return Err(GalatTiket::Kedaluwarsa);
+    }
+    if pakai {
+        let n = tx
+            .execute(
+                "UPDATE ws_tiket SET dipakai_pada=?2 WHERE tiket=?1
+                 AND dipakai_pada IS NULL AND kedaluwarsa_epoch>?2",
+                params![tiket, sekarang],
+            )
+            .map_err(|_| GalatTiket::Db)?;
+        if n != 1 {
+            return Err(GalatTiket::Bekas);
+        }
+        tx.commit().map_err(|_| GalatTiket::Db)?;
+    }
+    Ok((pengguna, sesi))
+}
+
+fn galat_ws_tiket(galat: GalatTiket) -> Response {
+    let status = if galat == GalatTiket::Db {
+        StatusCode::INTERNAL_SERVER_ERROR
+    } else {
+        StatusCode::UNAUTHORIZED
+    };
+    (status, galat.pesan()).into_response()
+}
+
+/// GET /ws?tiket=… — token LMS utama ditolak eksplisit. Tiket ditukar
+/// sekali; hasil validasi dipakai untuk autentikasi sesi yang sama.
 pub async fn handler_ws(
     State(state): State<AppState>,
     Query(kueri): Query<HashMap<String, String>>,
-    ws: WebSocketUpgrade,
+    ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let Some(token) = kueri.get("token").map(|s| s.as_str()) else {
-        return (StatusCode::UNAUTHORIZED, "token wajib").into_response();
+    if kueri.contains_key("token") {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "Token LMS tidak boleh di URL WebSocket. Minta tiket lewat /api/ws-tiket.",
+        )
+            .into_response();
+    }
+    let Some(tiket) = kueri.get("tiket") else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "Tiket WebSocket wajib. Minta tiket lewat /api/ws-tiket.",
+        )
+            .into_response();
     };
-    let Some(pengguna) = pengguna_dari_token(&state, token) else {
-        return (StatusCode::UNAUTHORIZED, "token tidak valid").into_response();
+    let sekarang = epoch_sekarang();
+    let identitas = {
+        let mut db = state.db.lock().unwrap();
+        tukar_tiket(&mut db, tiket, sekarang, ws.is_ok())
+    };
+    let (id, sesi) = match identitas {
+        Ok(identitas) => identitas,
+        Err(galat) => return galat_ws_tiket(galat),
+    };
+    let Some(pengguna) = pengguna_dari_token(&state, &sesi).filter(|p| p.id == id) else {
+        return galat_ws_tiket(GalatTiket::Sesi);
+    };
+    let ws = match ws {
+        Ok(ws) => ws,
+        Err(galat) => return galat.into_response(),
     };
     // Kapasitas global: admin tetap boleh masuk (untuk moderasi).
     let admin = pengguna.role == "admin" || pengguna.role == "pemedit";
@@ -1049,14 +1296,91 @@ fn profil(state: &AppState, dari_id: i64, target_id: i64) {
     ));
 }
 
-/// Misi kelompok: ≥2 pemain dalam radius Plaza Pusat yang menekan
-/// "gabung" dalam jendela 20 detik → hadiah masuk akun masing-masing
-/// (idempoten via `kelompok_event`), terlihat di dasbor website.
+/// Indeks hari WITA (UTC+8). Reset jam 00:00 Samarinda, bukan per menit.
+fn hari_kelompok(sekarang: i64) -> i64 {
+    (sekarang + OFFSET_HARI_KELOMPOK).div_euclid(86_400)
+}
+
+/// Juga mengenali event lama `kelompok-{menit}` agar hadiah yang sudah
+/// tercatat sebelum perbaikan tidak membuka cap lagi pada hari yang sama.
+fn sudah_kelompok_hari(db: &Connection, id: i64, hari: i64) -> rusqlite::Result<bool> {
+    let event = format!("kelompok-harian-{hari}");
+    let menit_awal = hari * 1440 - OFFSET_HARI_KELOMPOK / 60;
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM kelompok_event WHERE pengguna_id=?1 AND
+         (event_id=?2 OR (event_id GLOB 'kelompok-[0-9]*'
+          AND substr(event_id,10) NOT GLOB '*[^0-9]*'
+          AND CAST(substr(event_id,10) AS INTEGER) BETWEEN ?3 AND ?4)))",
+        params![id, event, menit_awal, menit_awal + 1439],
+        |r| r.get(0),
+    )
+}
+
+fn galat_kredit(pesan: &str) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(pesan)))
+}
+
+/// `true` hanya jika event, saldo, dan notifikasi benar-benar commit.
+/// UPSERT membuat ringkasan bila akun belum pernah mengirim ekonomi.
+fn kredit_kelompok(db: &mut Connection, id: i64, hari: i64) -> rusqlite::Result<bool> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if sudah_kelompok_hari(&tx, id, hari)? {
+        return Ok(false);
+    }
+    let event = format!("kelompok-harian-{hari}");
+    let baru = tx.execute(
+        "INSERT INTO kelompok_event(pengguna_id,event_id,koin) VALUES(?1,?2,?3)
+         ON CONFLICT(pengguna_id,event_id) DO NOTHING",
+        params![id, event, HADIAH_KELOMPOK],
+    )?;
+    if baru != 1 {
+        return Ok(false);
+    }
+    let awal: i64 = tx.query_row(
+        "SELECT COALESCE((SELECT koin FROM ringkasan_ekonomi WHERE pengguna_id=?1),0)",
+        params![id],
+        |r| r.get(0),
+    )?;
+    let akhir = awal
+        .checked_add(HADIAH_KELOMPOK)
+        .ok_or_else(|| galat_kredit("saldo kelompok melampaui batas"))?;
+    let saldo: i64 = tx.query_row(
+        "INSERT INTO ringkasan_ekonomi(pengguna_id,koin,nilai_usaha,misi_harian_selesai)
+         VALUES(?1,?2,0,0) ON CONFLICT(pengguna_id) DO UPDATE SET
+         koin=?2,diperbarui_pada=CURRENT_TIMESTAMP RETURNING koin",
+        params![id, akhir],
+        |r| r.get(0),
+    )?;
+    if saldo != akhir {
+        return Err(galat_kredit("saldo kelompok tidak berubah"));
+    }
+    tx.execute(
+        "INSERT INTO notifikasi(pengguna_id,judul,isi) VALUES(?1,?2,?3)",
+        params![
+            id,
+            "Misi kelompok selesai",
+            format!(
+                "Kerja sama tim di Plaza Pusat: +{} EW Coin masuk akunmu.",
+                HADIAH_KELOMPOK
+            )
+        ],
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
+const PESAN_COOLDOWN: &str = "Cooldown misi kelompok: hadiah sudah diklaim hari ini (maksimal 1× per hari per akun). Coba lagi setelah 00:00 WITA.";
+
+/// Misi kelompok: ≥2 pemain di Plaza Pusat menekan dalam 20 detik.
+/// Maksimal satu kredit per akun per hari WITA; peserta lama tetap dapat
+/// membantu akun baru tanpa menerima pesan sukses kedua kali.
 fn kelompok_gabung(state: &AppState, id: i64) {
-    let sekarang = epoch_sekarang();
+    kelompok_gabung_pada(state, id, epoch_sekarang());
+}
+
+fn kelompok_gabung_pada(state: &AppState, id: i64, sekarang: i64) {
     let (tx_saya, dekat_plaza_saya, peserta) = {
         let mut hub = state.metaverse.lock().unwrap();
-        // Catat tekanan + data diri dulu (pinjam get_mut selesai di sini).
         let (tx_saya, dekat_saya, distrik, ruang) = {
             let Some(p) = hub.pemain.get_mut(&id) else {
                 return;
@@ -1073,8 +1397,18 @@ fn kelompok_gabung(state: &AppState, id: i64) {
                     && q.y.abs() <= 6.0
                     && q.distrik == distrik
                     && q.ruang == ruang;
-                if dekat && q.kelompok_tekan + JENDULA_KELOMPOK >= sekarang {
+                if dekat && q.kelompok_tekan > 0 && q.kelompok_tekan + JENDULA_KELOMPOK >= sekarang
+                {
                     peserta.push((*pid, q.tx.clone()));
+                }
+            }
+            // Satu tekanan hanya ikut satu percobaan kelompok; peserta
+            // cooldown yang ingin membantu harus menekan lagi secara aktif.
+            if peserta.len() >= 2 {
+                for (pid, _) in &peserta {
+                    if let Some(p) = hub.pemain.get_mut(pid) {
+                        p.kelompok_tekan = 0;
+                    }
                 }
             }
         }
@@ -1091,49 +1425,36 @@ fn kelompok_gabung(state: &AppState, id: i64) {
         );
         return;
     }
+    let hari = hari_kelompok(sekarang);
     if peserta.len() < 2 {
-        let _ = tx_saya.send(format!(
-            "N|menunggu|Ajak minimal 1 teman ke Plaza Pusat lalu tekan Gabung bersama. ({})",
-            peserta.len()
-        ));
+        let cooldown = state.db.lock().unwrap();
+        let cooldown = sudah_kelompok_hari(&cooldown, id, hari).unwrap_or(false);
+        let pesan = if cooldown {
+            format!("N|cooldown|{PESAN_COOLDOWN}")
+        } else {
+            format!(
+                "N|menunggu|Ajak minimal 1 teman ke Plaza Pusat lalu tekan Gabung bersama. ({})",
+                peserta.len()
+            )
+        };
+        let _ = tx_saya.send(pesan);
         return;
     }
 
-    // Kredit hadiah idempoten per akun (sekali per menit per akun).
-    let event_id = format!("kelompok-{}", sekarang / 60);
-    let db = state.db.lock().unwrap();
-    for (pid, _) in &peserta {
-        let baru = db
-            .execute(
-                "INSERT INTO kelompok_event(pengguna_id,event_id,koin) VALUES(?1,?2,?3)",
-                params![*pid, event_id, HADIAH_KELOMPOK],
-            )
-            .is_ok();
-        if baru {
-            db.execute(
-                "UPDATE ringkasan_ekonomi SET koin=koin+?2,
-                 diperbarui_pada=CURRENT_TIMESTAMP WHERE pengguna_id=?1",
-                params![*pid, HADIAH_KELOMPOK],
-            )
-            .ok();
-            notifikasi(
-                &db,
-                *pid,
-                "Misi kelompok selesai",
-                &format!(
-                    "Kerja sama tim di Plaza Pusat: +{} EW Coin masuk akunmu.",
-                    HADIAH_KELOMPOK
-                ),
-            );
-        }
-    }
-    drop(db);
-
-    for (_, tx) in &peserta {
-        let _ = tx.send(format!(
-            "N|sukses|Kerja sama tim tercatat. +{} EW Coin masuk akunmu.",
-            HADIAH_KELOMPOK
-        ));
+    let mut db = state.db.lock().unwrap();
+    for (pid, tx) in &peserta {
+        let pesan = match kredit_kelompok(&mut db, *pid, hari) {
+            Ok(true) => format!(
+                "N|sukses|Kerja sama tim tercatat. +{} EW Coin masuk akunmu.|{}",
+                HADIAH_KELOMPOK, HADIAH_KELOMPOK
+            ),
+            Ok(false) => format!("N|cooldown|{PESAN_COOLDOWN}"),
+            Err(e) => {
+                eprintln!("level=error event=kelompok_kredit_gagal pengguna={pid} galat={e}");
+                "N|galat|Hadiah kelompok belum dikreditkan. Coba lagi.".to_owned()
+            }
+        };
+        let _ = tx.send(pesan);
     }
 }
 
@@ -1143,6 +1464,333 @@ fn kelompok_gabung(state: &AppState, id: i64) {
 #[cfg(test)]
 mod uji {
     use super::*;
+    use std::path::Path;
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    fn state_uji() -> AppState {
+        let mut config = crate::Konfigurasi::pengembangan();
+        config.seed_demo = false;
+        config.admin_awal = None;
+        let db = crate::buka_db_dengan_konfigurasi(Path::new(":memory:"), &config);
+        for id in 1..=3 {
+            db.execute(
+                "INSERT INTO pengguna(id,nama,email,kata_sandi_hash,role,status)
+                 VALUES(?1,?2,?3,'x','siswa','aktif')",
+                params![id, format!("Akun {id}"), format!("akun{id}@uji.id")],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO sesi(token,pengguna_id,csrf,dibuat_epoch,kedaluwarsa_epoch)
+                 VALUES(?1,?2,'uji',?3,?4)",
+                params![
+                    format!("sesi-{id}"),
+                    id,
+                    epoch_sekarang(),
+                    epoch_sekarang() + 3600
+                ],
+            )
+            .unwrap();
+        }
+        AppState {
+            db: Arc::new(Mutex::new(db)),
+            static_dir: std::path::PathBuf::from("static"),
+            data_dir: std::env::temp_dir(),
+            config,
+            pembatas: Arc::new(Mutex::new(crate::PembatasLaju::default())),
+            metaverse: Hub::baru(),
+        }
+    }
+
+    fn pemain(state: &AppState, id: i64) -> UnboundedReceiver<String> {
+        let (tx, rx) = unbounded_channel();
+        state.metaverse.lock().unwrap().pemain.insert(
+            id,
+            PemainHub {
+                nama: format!("Akun {id}"),
+                role: "siswa".to_owned(),
+                sesi: id as u64,
+                distrik: 0,
+                ruang: 0,
+                x: 0.0,
+                y: 0.0,
+                z: 5.0,
+                heading: 0.0,
+                anim: 0,
+                tx,
+                gerak_terakhir: 0,
+                chat_terakhir: VecDeque::new(),
+                mute_sampai: 0,
+                kelompok_tekan: 0,
+                kotor: false,
+                lepas: Arc::new(AtomicBool::new(false)),
+            },
+        );
+        rx
+    }
+
+    fn pesan(rx: &mut UnboundedReceiver<String>) -> Vec<String> {
+        let mut hasil = Vec::new();
+        while let Ok(teks) = rx.try_recv() {
+            hasil.push(teks);
+        }
+        hasil
+    }
+
+    fn saldo(db: &Connection, id: i64) -> i64 {
+        db.query_row(
+            "SELECT COALESCE((SELECT koin FROM ringkasan_ekonomi WHERE pengguna_id=?1),0)",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn kelompok_harian_cooldown_tidak_menambah_koin() {
+        let state = state_uji();
+        let mut a = pemain(&state, 1);
+        let mut b = pemain(&state, 2);
+        let hari = 20_000;
+        let awal = hari * 86_400 - OFFSET_HARI_KELOMPOK + 100;
+
+        kelompok_gabung_pada(&state, 1, awal);
+        assert!(pesan(&mut a)[0].starts_with("N|menunggu|"));
+        kelompok_gabung_pada(&state, 2, awal + 1);
+        assert!(pesan(&mut a)[0].starts_with("N|sukses|"));
+        assert!(pesan(&mut b)[0].starts_with("N|sukses|"));
+        {
+            let db = state.db.lock().unwrap();
+            assert_eq!(saldo(&db, 1), 25, "baris ringkasan baru harus dikreditkan");
+            assert_eq!(saldo(&db, 2), 25);
+            assert_eq!(saldo(&db, 3), 0, "akun lain tidak ikut dikreditkan");
+        }
+        // Menit berganti dan gabung berulang: tetap cooldown, tanpa sukses baru.
+        for i in 0..4 {
+            let waktu = awal + 61 + i * 2;
+            kelompok_gabung_pada(&state, 1, waktu);
+            let p = pesan(&mut a);
+            assert!(p.iter().any(|s| s.starts_with("N|cooldown|")), "{p:?}");
+            assert!(!p.iter().any(|s| s.starts_with("N|sukses|")), "{p:?}");
+            kelompok_gabung_pada(&state, 2, waktu + 1);
+            let p = pesan(&mut b);
+            assert!(p.iter().any(|s| s.starts_with("N|cooldown|")), "{p:?}");
+            assert!(!p.iter().any(|s| s.starts_with("N|sukses|")), "{p:?}");
+            let p = pesan(&mut a);
+            assert!(!p.iter().any(|s| s.starts_with("N|sukses|")), "{p:?}");
+        }
+        let db = state.db.lock().unwrap();
+        assert_eq!(saldo(&db, 1), 25);
+        assert_eq!(saldo(&db, 2), 25);
+        let jumlah: i64 = db
+            .query_row("SELECT COUNT(*) FROM kelompok_event", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(jumlah, 2);
+        let notifikasi: i64 = db
+            .query_row("SELECT COUNT(*) FROM notifikasi", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(notifikasi, 2);
+    }
+
+    #[test]
+    fn kelompok_harian_wita_legacy_dan_peserta_baru() {
+        let state = state_uji();
+        let hari = 20_000;
+        let awal = hari * 86_400 - OFFSET_HARI_KELOMPOK;
+        assert_eq!(hari_kelompok(awal - 1), hari - 1);
+        assert_eq!(hari_kelompok(awal), hari);
+        assert_eq!(hari_kelompok(awal + 86_399), hari);
+        assert_eq!(hari_kelompok(awal + 86_400), hari + 1);
+        {
+            let db = state.db.lock().unwrap();
+            db.execute(
+                "INSERT INTO kelompok_event(pengguna_id,event_id,koin) VALUES(1,?1,25)",
+                [format!("kelompok-{}", (awal + 60) / 60)],
+            )
+            .unwrap();
+            db.execute("INSERT INTO ringkasan_ekonomi(pengguna_id,koin,nilai_usaha,misi_harian_selesai) VALUES(1,25,7,1)", []).unwrap();
+            assert!(sudah_kelompok_hari(&db, 1, hari).unwrap());
+            assert!(!sudah_kelompok_hari(&db, 1, hari + 1).unwrap());
+        }
+        let mut a = pemain(&state, 1);
+        let mut b = pemain(&state, 2);
+        kelompok_gabung_pada(&state, 1, awal + 60);
+        assert!(pesan(&mut a)[0].starts_with("N|cooldown|"));
+        kelompok_gabung_pada(&state, 2, awal + 61);
+        assert!(pesan(&mut a)[0].starts_with("N|cooldown|"));
+        assert!(pesan(&mut b)[0].starts_with("N|sukses|"));
+        let mut db = state.db.lock().unwrap();
+        assert_eq!(saldo(&db, 1), 25, "event lama tidak membuka cap hari ini");
+        assert_eq!(saldo(&db, 2), 25, "peserta baru tetap bisa mendapat hadiah");
+        assert!(kredit_kelompok(&mut db, 1, hari + 1).unwrap());
+        assert_eq!(saldo(&db, 1), 50);
+        let nilai: (i64, i64) = db
+            .query_row(
+                "SELECT nilai_usaha,misi_harian_selesai FROM ringkasan_ekonomi WHERE pengguna_id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(nilai, (7, 1));
+    }
+
+    #[test]
+    fn kelompok_kredit_bersamaan_hanya_satu() {
+        let state = state_uji();
+        let hasil = std::thread::scope(|scope| {
+            let satu = scope.spawn(|| kredit_kelompok(&mut state.db.lock().unwrap(), 1, 20_000));
+            let dua = scope.spawn(|| kredit_kelompok(&mut state.db.lock().unwrap(), 1, 20_000));
+            (satu.join().unwrap(), dua.join().unwrap())
+        });
+        assert!(matches!(
+            hasil,
+            (Ok(true), Ok(false)) | (Ok(false), Ok(true))
+        ));
+        let db = state.db.lock().unwrap();
+        assert_eq!(saldo(&db, 1), 25);
+        let jumlah: i64 = db
+            .query_row("SELECT COUNT(*) FROM kelompok_event", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(jumlah, 1);
+    }
+
+    #[test]
+    fn kelompok_kredit_gagal_rollback_event_dan_notifikasi() {
+        let state = state_uji();
+        let mut db = state.db.lock().unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER gagal_saldo BEFORE INSERT ON ringkasan_ekonomi
+            WHEN NEW.pengguna_id=1 BEGIN SELECT RAISE(ABORT,'saldo gagal'); END;",
+        )
+        .unwrap();
+        assert!(kredit_kelompok(&mut db, 1, 20_000).is_err());
+        assert_eq!(saldo(&db, 1), 0);
+        assert!(!sudah_kelompok_hari(&db, 1, 20_000).unwrap());
+        let notifikasi: i64 = db
+            .query_row("SELECT COUNT(*) FROM notifikasi", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(notifikasi, 0);
+        db.execute_batch("DROP TRIGGER gagal_saldo;").unwrap();
+        assert!(kredit_kelompok(&mut db, 1, 20_000).unwrap());
+        assert_eq!(saldo(&db, 1), 25);
+    }
+
+    #[tokio::test]
+    async fn tiket_ws_cookie_dan_bearer_dari_sesi_lms() {
+        let state = state_uji();
+        let alamat = || ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 4000)));
+        let mut cookie = HeaderMap::new();
+        cookie.insert(header::HOST, "127.0.0.1:3100".parse().unwrap());
+        cookie.insert(header::ORIGIN, "http://127.0.0.1:3100".parse().unwrap());
+        cookie.insert(header::COOKIE, "sesi_lms=sesi-1".parse().unwrap());
+        let respons = handler_ws_tiket(State(state.clone()), alamat(), cookie.clone()).await;
+        assert_eq!(respons.status(), StatusCode::OK);
+        assert_eq!(
+            respons.headers()[header::CACHE_CONTROL].to_str().unwrap(),
+            "no-store"
+        );
+        let isi = axum::body::to_bytes(respons.into_body(), 4096)
+            .await
+            .unwrap();
+        let isi = String::from_utf8_lossy(&isi);
+        assert!(isi.contains("\"kedaluwarsa_dalam\":60"), "{isi}");
+        assert!(!isi.contains("sesi-1"), "{isi}");
+
+        cookie.insert(header::ORIGIN, "http://lain.id".parse().unwrap());
+        let respons = handler_ws_tiket(State(state.clone()), alamat(), cookie).await;
+        assert_eq!(respons.status(), StatusCode::FORBIDDEN);
+
+        let mut bearer = HeaderMap::new();
+        bearer.insert(header::HOST, "127.0.0.1:3100".parse().unwrap());
+        bearer.insert(header::ORIGIN, "http://lain.id".parse().unwrap());
+        bearer.insert(header::AUTHORIZATION, "Bearer sesi-2".parse().unwrap());
+        let respons = handler_ws_tiket(State(state.clone()), alamat(), bearer).await;
+        assert_eq!(respons.status(), StatusCode::OK);
+
+        let respons = handler_ws_tiket(State(state), alamat(), HeaderMap::new()).await;
+        assert_eq!(respons.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn tiket_ws_sekali_pakai_bekas_dan_kedaluwarsa() {
+        let state = state_uji();
+        let mut db = state.db.lock().unwrap();
+        let sekarang = 1_700_000_000;
+        let tiket = terbitkan_tiket(&mut db, 1, "sesi-1", sekarang).unwrap();
+        assert!(tiket_aman(&tiket));
+        assert_eq!(uuid::Uuid::parse_str(&tiket).unwrap().get_version_num(), 4);
+        assert_ne!(tiket, "sesi-1");
+        let ttl: i64 = db
+            .query_row(
+                "SELECT kedaluwarsa_epoch FROM ws_tiket WHERE tiket=?1",
+                [&tiket],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(ttl, sekarang + UMUR_TIKET_WS);
+        assert_eq!(
+            tukar_tiket(&mut db, &tiket, sekarang, false),
+            Ok((1, "sesi-1".to_owned()))
+        );
+        assert_eq!(
+            tukar_tiket(&mut db, &tiket, sekarang + 1, true),
+            Ok((1, "sesi-1".to_owned()))
+        );
+        assert_eq!(
+            tukar_tiket(&mut db, &tiket, sekarang + 2, true),
+            Err(GalatTiket::Bekas)
+        );
+        assert_eq!(
+            tukar_tiket(&mut db, &tiket, sekarang + 2, false),
+            Err(GalatTiket::Bekas)
+        );
+        let kedaluwarsa = terbitkan_tiket(&mut db, 2, "sesi-2", sekarang).unwrap();
+        assert_eq!(
+            tukar_tiket(&mut db, &kedaluwarsa, sekarang + UMUR_TIKET_WS, true),
+            Err(GalatTiket::Kedaluwarsa)
+        );
+        assert_eq!(
+            tukar_tiket(&mut db, &kedaluwarsa, sekarang + UMUR_TIKET_WS + 1, false),
+            Err(GalatTiket::Kedaluwarsa)
+        );
+        assert_eq!(
+            tukar_tiket(&mut db, "sesi-1", sekarang, true),
+            Err(GalatTiket::TidakValid)
+        );
+        let batas = terbitkan_tiket(&mut db, 3, "sesi-3", sekarang).unwrap();
+        assert_eq!(
+            tukar_tiket(&mut db, &batas, sekarang + UMUR_TIKET_WS - 1, true),
+            Ok((3, "sesi-3".to_owned()))
+        );
+    }
+
+    #[test]
+    fn tiket_ws_sesi_dicabut_dan_pemakaian_bersamaan() {
+        let state = state_uji();
+        let sekarang = epoch_sekarang();
+        let tiket = terbitkan_tiket(&mut state.db.lock().unwrap(), 1, "sesi-1", sekarang).unwrap();
+        let hasil = std::thread::scope(|scope| {
+            let satu =
+                scope.spawn(|| tukar_tiket(&mut state.db.lock().unwrap(), &tiket, sekarang, true));
+            let dua =
+                scope.spawn(|| tukar_tiket(&mut state.db.lock().unwrap(), &tiket, sekarang, true));
+            (satu.join().unwrap(), dua.join().unwrap())
+        });
+        assert!(matches!(
+            hasil,
+            (Ok(_), Err(GalatTiket::Bekas)) | (Err(GalatTiket::Bekas), Ok(_))
+        ));
+        let tiket = terbitkan_tiket(&mut state.db.lock().unwrap(), 2, "sesi-2", sekarang).unwrap();
+        state
+            .db
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM sesi WHERE token='sesi-2'", [])
+            .unwrap();
+        assert_eq!(
+            tukar_tiket(&mut state.db.lock().unwrap(), &tiket, sekarang, true),
+            Err(GalatTiket::TidakValid)
+        );
+    }
 
     #[test]
     fn escape_balik_untuk_karakter_khusus() {

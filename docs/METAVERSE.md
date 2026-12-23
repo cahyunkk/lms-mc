@@ -1,9 +1,13 @@
 # Dunia Bersama Multiplayer (Metaverse) — cara uji & batas
 
-Entrepreneur World v0.14.0+ memakai **satu server LMS** untuk website,
-APK, dan EXE. Mode multiplayer "dunia bersama" memakai WebSocket di
-jalur yang sama: `ws://<server>:3100/ws` dengan **token LMS yang sama**
-(tidak ada akun/DB terpisah).
+Entrepreneur World v0.14.0+ memakai **satu repo, satu server LMS, satu
+akun LMS, dan satu database SQLite** untuk website, APK, dan EXE. Mode
+multiplayer “dunia bersama” memakai WebSocket di jalur yang sama:
+`ws://<server>:3100/ws` (lokal) atau `wss://<server>/ws` (HTTPS).
+Klien tidak boleh menaruh token sesi LMS di URL WebSocket. Gunakan tiket
+sekali pakai berumur 60 detik yang ditukar dari sesi LMS yang sudah login.
+Tidak ada akun/DB terpisah; progres dan hadiah terikat ke akun masing-masing.
+Offline hanya cache sementara di perangkat (bukan server atau akun baru).
 
 - Kode server: `crates/lms-server/src/metaverse.rs` (hub, validasi
   gerak, chat, misi kelompok, posisi persisten `dunia_posisi`).
@@ -12,6 +16,24 @@ jalur yang sama: `ws://<server>:3100/ws` dengan **token LMS yang sama**
   `crates/game/index.html`).
 - Protokol teks dipisah `|` (escape `\`→`\\`, `|`→`\p`, newline→`\n`).
   Ringkasan pesan ada di komentar kedua file tersebut.
+
+## Tiket WebSocket
+
+1. `POST /api/ws-tiket` dari sesi LMS: cookie HttpOnly (website) atau
+   `Authorization: Bearer <token LMS>` (shell/APK/EXE). Body `{}`;
+   cookie wajib berasal dari Origin yang sama. Token utama hanya di
+   header/cookie, bukan di URL/log WebSocket.
+2. Respons `200`: `{"ok":true,"tiket":"<UUID v4>","kedaluwarsa_dalam":60}`,
+   `Cache-Control: no-store`. Tiket acak terikat pada akun dan sesi LMS;
+   bila sesi dicabut, tiket tidak lagi dapat dipakai. Jangan menyimpan tiket
+   di cache/progres/URL permanen.
+3. `GET /ws?tiket=<tiket>` dengan header upgrade WebSocket. Tiket bekas,
+   kedaluwarsa (termasuk tepat 60 detik), tidak valid, atau sesi yang
+   berakhir ditolak `401`. `GET /ws?token=...` juga ditolak `401`.
+4. Tiket dikonsumsi atomik pada handshake yang valid; dua pemakaian
+   bersamaan hanya boleh berhasil satu. Setiap koneksi/reconnect minta
+   tiket baru; `429` bila batas penerbitan tercapai (120/IP/menit,
+   20/akun/menit). Hanya server yang memberi identitas/kredit.
 
 ## Menjalankan server multiplayer lokal
 
@@ -38,7 +60,10 @@ Klien:
   `http://127.0.0.1:3100/`, login, MASUK DUNIA.
 - **APK**: set alamat server dulu (layar shell: `http://<IP-PC>:3100`,
   PC dan HP harus satu Wi-Fi; untuk pengembangan emulator pakai
-  `http://10.0.2.2:3100`), login akun yang sama, MASUK DUNIA.
+  `http://10.0.2.2:3100`), login akun yang sama, MASUK DUNIA. Ini petunjuk
+  konfigurasi, bukan bukti APK/perangkat. WebView HTTPS virtual saat ini
+  memblokir konten campuran `ws://`; koneksi perangkat perlu endpoint
+  `wss://` (atau perubahan proxy transport yang diuji terpisah).
 
 ## Checklist uji DUA AKUN (manual, bukti nyata)
 
@@ -53,10 +78,16 @@ Siapkan dua akun berbeda (mis. `siswa@mulaiusaha.id/siswa123` dan
 3. [ ] Chat: buka CHAT (Enter desktop / tombol CHAT mobile), ganti
        saluran dengan Tab (global/distrik/bisik), kirim — pesan sampai
        ke klien lain; bisik: klik nama di daftar ONLINE dulu.
-4. [ ] Misi kelompok: dua pemain di Plaza Pusat menekan **GABUNG**
-       (atau ketik `/gabung`) → dua-duanya menerima notifikasi sukses
-       dan **+25 EW Coin tercatat di akun masing-masing** (cek
-       `https://<server>/` dasbor → bagian Dunia Bersama/Koin).
+4. [ ] Misi kelompok: dua akun berbeda di Plaza Pusat menekan **GABUNG**
+       (atau ketik `/gabung`) dalam 20 detik → hanya akun yang benar-benar
+       dikredit mendapat sukses dan **+25 EW Coin di akun masing-masing**.
+       Hadiah maksimal sekali per akun per hari WITA (reset 00:00 Samarinda,
+       UTC+8). Tekan berulang pada hari yang sama → pesan cooldown, saldo
+       dan jumlah event tidak bertambah. Akun cooldown tetap bisa membantu
+       teman yang belum klaim; akun yang hanya diam tidak dihitung. Event
+       lama per menit pada hari yang sama tetap dihormati. Protokol sukses:
+       `N|sukses|<pesan>|25`; cooldown: `N|cooldown|<pesan>`. Cek dasbor
+       `https://<server>/` → bagian Dunia Bersama/Koin.
 5. [ ] Logout/login ulang: posisi terakhir dipulih dari server
        (indikator sapaan `ada posisi`), koin/inventaris/progres/badge
        tetap (satu DB).
@@ -70,18 +101,31 @@ Opsi tampilan: tombol/chat panel tersedia; nama pemain bisa
 disembunyikan dan jarak render pemain diatur lewat state
 `mv0/mv1/mv2` di simpanan (glue `ew_muat_mv`/`ew_simpan_mv`).
 
-## Batas & performa (jujur)
+## Batas bukti & performa (jujur)
 
-- **20 pemain per ruang/instance** distrik (target tanpa lag berat);
+- **20 pemain per ruang/instance** distrik adalah kapasitas/target server;
   pemain ke-21 masuk ruang/instance berikutnya secara otomatis.
 - **60 pemain global per server** (env `EW_KAPASITAS_DUNIA`); di atas
   itu server menolak dengan "dunia penuh".
 - Rate limit chat 6 pesan/10 detik, filter kasar, mute/kick admin.
 - Validasi gerak: kecepatan ≤16 sat/dtk, lompatan ≤2 per pesan, batas
   dunia ±256 — pelanggaran dikoreksi `W|` (anti teleport/speed hack).
-- Angka latensi/bandwidth aktual tercatat di log uji beban
-  (`cargo test -p lms-server --test beban_metaverse` →21 klien nyata)
-  dan e2e CI job `uji metaverse` (dua Chrome, screenshot bukti).
+- E2E dua Chrome dan uji beban 21 klien WebSocket membuktikan **server dan
+  website**, bukan APK Samsung/EXE, bukan FPS/kelancaran 20 avatar di
+  perangkat nyata. Uji beban menggunakan klien protokol headless; latensi
+  server bukan metrik FPS dan screenshot Chrome bukan bukti perangkat.
+- **Metaverse hanya terbukti penuh jika dua akun LMS asli pada perangkat
+  nyata saling melihat avatar bergerak dan bertukar chat dua arah**. Untuk
+  klaim perangkat tersebut, catat model perangkat, OS, versi APK/EXE,
+  server dan dua akun LMS terpisah serta bukti rekaman; bila belum ada,
+  statusnya **belum terbukti**. Jangan mengekstrapolasi hasil Chrome atau
+  uji beban menjadi bukti Samsung/EXE/FPS 20 avatar.
+- **Gamifikasi ≠ metaverse.** Misi, badge, koin, peringkat, kuis dan
+  sertifikat LMS adalah gamifikasi; keberadaan fitur itu tidak membuktikan
+  avatar bersama, chat dua arah, atau performa perangkat.
+- Log uji beban: `cargo test -p lms-server --test beban_metaverse`
+  (21 klien WebSocket); e2e dua Chrome dan screenshot ada di CI job
+  `uji metaverse`/artefak `uji-metaverse` bila job tersebut berhasil.
 
 ## Yang belum ada (batas jujur v1)
 

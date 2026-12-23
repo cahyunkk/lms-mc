@@ -8555,6 +8555,7 @@ fn buat_router(state: AppState) -> Router {
         // dasbor ringkas; preflight OPTIONS semua jalur /api/*.
         .route("/api/masuk", post(api_masuk))
         .route("/api/dasbor", get(api_dasbor))
+        .route("/api/ws-tiket", post(metaverse::handler_ws_tiket))
         .route("/api/{*sisa}", axum::routing::options(api_preflight))
         .route("/kelola", get(kelola_get))
         .route("/kelola/kursus/baru", get(kursus_baru_get))

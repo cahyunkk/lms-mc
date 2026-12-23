@@ -2,7 +2,8 @@
 // dua Chrome terpisah (profil terpisah, dua akun LMS) masuk dunia
 // bersama yang sama, saling terlihat (J/R), chat UI sampai, misi
 // kelompok memberi reward tercatat di dasbor website, lalu uji
-// reconnect (server mati/hidup) + posisi tersimpan (S ada=1).
+// cooldown, tiket sekali pakai, reconnect + posisi tersimpan (S ada=1).
+// Bukti server/website di dua Chrome, bukan APK/EXE atau FPS perangkat.
 //
 // Pakai: node tools/ew-metaverse-e2e.mjs <dir-output>
 // Env  : LMS_PORT (3221), SHELL_PORT (3222).
@@ -19,6 +20,7 @@ const lmsPort = Number(process.env.LMS_PORT || 3221);
 const lmsUrl = `http://127.0.0.1:${lmsPort}`;
 const shellPort = Number(process.env.SHELL_PORT || 3222);
 const shellUrl = `http://127.0.0.1:${shellPort}`;
+const dbLms = resolve(outDir, `lms-${process.pid}-${Date.now()}.db`);
 
 const A = { email: 'siswa@mulaiusaha.id', sandi: 'siswa123', label: 'A-siswa' };
 const B = { email: 'instruktur@mulaiusaha.id', sandi: 'instruktur123', label: 'B-instruktur' };
@@ -81,7 +83,7 @@ let lms = null;
 function hidupkanLms() {
   const fd = openSync('lms-metaverse.log', 'a');
   return spawn('./target/debug/lms-server', [], {
-    env: { ...process.env, PORT: String(lmsPort), LMS_SEED_DEMO: '1' },
+    env: { ...process.env, PORT: String(lmsPort), LMS_SEED_DEMO: '1', LMS_DB: dbLms },
     stdio: ['ignore', fd, fd],
   });
 }
@@ -295,12 +297,42 @@ function idDariSapaan(daftar) {
   return s ? s.split('|')[1] : null;
 }
 
+async function tiketBrowser(cdp) {
+  return cdp.ev(`(() => {
+    const f = document.getElementById('bingkai-game');
+    const ws = f && f.contentWindow && f.contentWindow.__ewWs && f.contentWindow.__ewWs.sock;
+    if (!ws) return null;
+    const u = new URL(ws.url);
+    const tiket = u.searchParams.get('tiket');
+    const id = localStorage.getItem('ew-pengguna-terakhir');
+    const token = localStorage.getItem('ew-token:u' + id);
+    return {tiket, aman: !!tiket && /^[0-9a-f-]{36}$/.test(tiket) && tiket !== token && !u.searchParams.has('token')};
+  })()`);
+}
+
+async function dasborBrowser(cdp) {
+  return cdp.ev(`(async () => {
+    const id = localStorage.getItem('ew-pengguna-terakhir');
+    const t = localStorage.getItem('ew-token:u' + id);
+    const r = await fetch(${JSON.stringify(lmsUrl)} + '/api/dasbor', {
+      headers: {'Authorization': 'Bearer ' + t}
+    });
+    const j = await r.json();
+    return {ok: j.ok, online: j.metaverse && j.metaverse.online,
+            kelompok: j.metaverse && j.metaverse.kelompok && j.metaverse.kelompok.length,
+            koin: j.ekonomi && j.ekonomi.koin};
+  })()`);
+}
+
 try {
   // 1) Dua akun masuk dunia bersama.
   hasil.masukA = await masukDunia(cdpA, A);
   hasil.masukB = await masukDunia(cdpB, B);
   console.log('PROGRES: masuk dunia A=' + hasil.masukA + ' B=' + hasil.masukB);
   if (!hasil.masukA || !hasil.masukB) throw new Error('klien belum masuk dunia');
+  const tiketA = await tiketBrowser(cdpA);
+  const tiketB = await tiketBrowser(cdpB);
+  hasil.tiketAman = !!(tiketA?.aman && tiketB?.aman && tiketA.tiket !== tiketB.tiket);
 
   // 2) Sapaan + saling terlihat (J) + daftar online ≥2.
   const sA = await riwayat(cdpA, 't => t.startsWith("S|")');
@@ -419,19 +451,26 @@ try {
   hasil.nB = await riwayat(cdpB, 't => t.startsWith("N|") && t.includes("sukses")');
   console.log('PROGRES: kelompok sukses A=' + hasil.nA.length + ' B=' + hasil.nB.length);
 
-  // 6) Dasbor website (tab A): reward kelompok tercatat + online.
-  hasil.dasbor = await evA(`(async () => {
-    const id = localStorage.getItem('ew-pengguna-terakhir');
-    const t = localStorage.getItem('ew-token:u' + id);
-    const r = await fetch(${JSON.stringify(lmsUrl)} + '/api/dasbor', {
-      headers: {'Authorization': 'Bearer ' + t}
-    });
-    const j = await r.json();
-    return {ok: j.ok, online: j.metaverse && j.metaverse.online,
-            kelompok: j.metaverse && j.metaverse.kelompok && j.metaverse.kelompok.length,
-            koin: j.ekonomi && j.ekonomi.koin};
-  })()`);
-  console.log('PROGRES: dasbor -> ' + JSON.stringify(hasil.dasbor));
+  // 6) Dasbor dan cooldown: gabung ulang tidak menambah koin/event.
+  hasil.dasbor = await dasborBrowser(cdpA);
+  const dasborB = await dasborBrowser(cdpB);
+  for (let i = 0; i < 2; i++) {
+    await kirimMentah(cdpA, 'A|gabung');
+    await sleep(400);
+    await kirimMentah(cdpB, 'A|gabung');
+    await sleep(400);
+  }
+  hasil.cooldownA = (await riwayat(cdpA, 't => t.startsWith("N|cooldown|")')).length;
+  hasil.cooldownB = (await riwayat(cdpB, 't => t.startsWith("N|cooldown|")')).length;
+  hasil.suksesA = (await riwayat(cdpA, 't => t.startsWith("N|sukses|")')).length;
+  hasil.suksesB = (await riwayat(cdpB, 't => t.startsWith("N|sukses|")')).length;
+  const setelahA = await dasborBrowser(cdpA);
+  const setelahB = await dasborBrowser(cdpB);
+  hasil.cooldownSaldoTetap = !!(hasil.dasbor?.ok && dasborB?.ok &&
+    hasil.dasbor.koin === setelahA.koin && dasborB.koin === setelahB.koin &&
+    hasil.dasbor.kelompok === setelahA.kelompok && dasborB.kelompok === setelahB.kelompok);
+  console.log('PROGRES: dasbor -> ' + JSON.stringify(hasil.dasbor) +
+    ' cooldown=' + hasil.cooldownA + '/' + hasil.cooldownB + ' saldoTetap=' + hasil.cooldownSaldoTetap);
 
   // 7) Screenshot dua klien (A: panel chat terbuka; B: kota + avatar A).
   await cdpA.shot('klien-A-chat.png');
@@ -456,6 +495,8 @@ try {
   lms = hidupkanLms();
   if (!(await tungguSehat())) throw new Error('server LMS tidak bangkit lagi');
   hasil.sambungUlang = await tungguWs(cdpA, A.label, 30);
+  const tiketUlang = await tiketBrowser(cdpA);
+  hasil.tiketBaru = !!(tiketUlang?.aman && tiketA?.tiket && tiketUlang.tiket !== tiketA.tiket);
   // Sapaan reconnect menyusul setelah status 2; S awal bisa sudah tergeser
   // dari cermin (kap 400) — deteksi S BARU = teks berbeda dari sAwalTeks.
   let sBaru = await riwayat(cdpA, 't => t.startsWith("S|")');
@@ -474,6 +515,7 @@ try {
   lulus =
     hasil.masukA === true &&
     hasil.masukB === true &&
+    hasil.tiketAman === true &&
     !!hasil.idA && !!hasil.idB &&
     hasil.jB_lihatA === true &&
     hasil.jA_lihatB === true &&
@@ -486,8 +528,14 @@ try {
     hasil.dasbor?.ok === true &&
     hasil.dasbor?.kelompok >= 1 &&
     hasil.dasbor?.online >= 2 &&
+    hasil.cooldownA >= 2 &&
+    hasil.cooldownB >= 2 &&
+    hasil.suksesA === 1 &&
+    hasil.suksesB === 1 &&
+    hasil.cooldownSaldoTetap === true &&
     hasil.putus !== 2 &&
     hasil.sambungUlang === true &&
+    hasil.tiketBaru === true &&
     hasil.sTersimpan === true;
 } catch (e) {
   console.error('METAVERSE_ERROR:', e && e.stack ? e.stack : String(e));
@@ -506,6 +554,8 @@ if (lulus) {
     ' salinglihat=' + hasil.jB_lihatA + '/' + hasil.jA_lihatB +
     ' gerakSync=' + hasil.gerakSync + ' chat=' + hasil.chatKeB +
     ' kelompok=' + (hasil.nA.length) + '/' + (hasil.nB.length) +
+    ' cooldown=' + hasil.cooldownA + '/' + hasil.cooldownB + ' saldoTetap=' + hasil.cooldownSaldoTetap +
+    ' tiketAman=' + hasil.tiketAman + ' tiketBaru=' + hasil.tiketBaru +
     ' dasbor=' + JSON.stringify(hasil.dasbor) +
     ' reconnect=' + hasil.sambungUlang + ' posisiTersimpan=' + hasil.sTersimpan
   );
