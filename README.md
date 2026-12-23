@@ -63,10 +63,14 @@ dan petunjuk demo tidak tampil di halaman masuk.
 
 Pemain login memakai **akun LMS yang sama** lalu masuk kota virtual
 yang sama: avatar bergerak realtime, nama di atas avatar, chat
-global/distrik/bisik, emote, misi kelompok (+reward masuk akun
-masing-masing), posisi terakhir tersimpan di server, dan indikator
-online di dasbor. Transport = WebSocket `ws://<server>:3100/ws` dengan
-token LMS yang sama — tanpa akun/DB terpisah.
+global/distrik/bisik, emote, misi kelompok (maksimal +25 koin/akun/hari
+WITA, reset 00:00), posisi terakhir tersimpan di server, dan indikator
+online di dasbor. Transport = `ws://<server>:3100/ws` lokal atau
+`wss://<server>/ws` HTTPS, memakai tiket sekali pakai 60 detik dari
+`POST /api/ws-tiket` dengan sesi LMS, bukan token LMS di URL. Satu repo,
+satu akun LMS per pengguna, satu database; progres per akun tidak
+tercampur. Offline hanya cache sementara di perangkat; gamifikasi
+(misi, badge, koin, kuis) bukan bukti metaverse.
 
 ```bash
 LMS_SEED_DEMO=1 ./target/debug/lms-server   # server + WS /ws
@@ -75,8 +79,12 @@ LMS_SEED_DEMO=1 ./target/debug/lms-server   # server + WS /ws
 Cara uji dua akun, protokol, batas performa (20 pemain/ruang, 60
 global), dan daftar fitur yang belum ada: **[docs/METAVERSE.md](docs/METAVERSE.md)**.
 Uji otomatis: `cargo test -p lms-server --test beban_metaverse`
-(21 klien WebSocket nyata) + job CI `uji metaverse` (dua Chrome, dua
-akun, screenshot bukti di artefak `uji-metaverse`).
+(21 klien WebSocket headless) + job CI `uji metaverse` (dua Chrome, dua
+akun, screenshot di artefak `uji-metaverse`). Keduanya membuktikan server
+dan website saja, **bukan APK Samsung/EXE atau FPS 20 avatar di perangkat**.
+Metaverse hanya terbukti penuh ketika dua akun LMS asli pada perangkat
+nyata saling melihat avatar bergerak dan bertukar chat dua arah; tanpa
+bukti itu, klaim perangkat/FPS tetap belum terbukti.
 
 ## Avatar profil → game
 

@@ -3,14 +3,15 @@
 //! ini (`CARGO_BIN_EXE_lms-server`) dengan DB sementara.
 //!
 //! Ambang yang diverifikasi (target milestone ≥20 pemain/instance):
-//! 1. 21 klien login token LMS → `S` sapa + `O` daftar online penuh.
+//! 1. 21 klien menukar sesi LMS menjadi tiket → `S` + `O` daftar online penuh.
 //! 2. 20 klien di ruang 0 semuanya saling terima `R` (broadcast gerak).
 //! 3. Klien ke-21 masuk `ruang` instance baru (`D|…|1|…`).
 //! 4. Chat global diterima SEMUA klien lintas ruang.
 //! 5. Teleport ditolak dengan koreksi `W`.
-//! 6. Misi kelompok Plaza Pusat memberi `N|sukses` + baris DB.
+//! 6. Misi kelompok Plaza Pusat memberi `N|sukses` + baris DB; ulang → cooldown.
 //! 7. Putusnya satu klien memicu `L` ke klien lain.
-//! Waktu broadcast ikut dicetak sebagai catatan latensi.
+//! 8. Token LMS di URL, tiket bekas dan kedaluwarsa ditolak (401).
+//! Waktu broadcast adalah catatan server, bukan bukti FPS perangkat.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
@@ -71,6 +72,65 @@ fn ambil_frame(buf: &[u8]) -> Option<(u8, Vec<u8>, usize)> {
     Some((opcode, payload, off + isi))
 }
 
+fn http(port: u16, metode: &str, path: &str, header: &str, body: &str) -> (u16, String) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect HTTP");
+    s.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    let koneksi = if header.to_ascii_lowercase().contains("connection:") {
+        ""
+    } else {
+        "Connection: close\r\n"
+    };
+    let minta = format!(
+        "{metode} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{header}\
+         Content-Length: {}\r\n{koneksi}\r\n{body}",
+        body.len()
+    );
+    s.write_all(minta.as_bytes()).expect("tulis HTTP");
+    let mut isi = Vec::new();
+    s.read_to_end(&mut isi).expect("baca HTTP");
+    let teks = String::from_utf8_lossy(&isi).into_owned();
+    let status = teks
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    (status, teks)
+}
+
+fn minta_tiket(port: u16, token: &str) -> String {
+    let (status, isi) = http(
+        port,
+        "POST",
+        "/api/ws-tiket",
+        &format!("Authorization: Bearer {token}\r\n"),
+        "{}",
+    );
+    assert_eq!(status, 200, "tiket gagal: {isi}");
+    assert!(isi.contains("\"kedaluwarsa_dalam\":60"), "{isi}");
+    assert!(
+        isi.to_lowercase().contains("cache-control: no-store"),
+        "{isi}"
+    );
+    isi.split("\"tiket\":\"")
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .filter(|s| s.len() == 36 && *s != token)
+        .expect("tiket berbeda dari token LMS")
+        .to_owned()
+}
+
+fn tolak_ws(port: u16, kueri: &str, pesan: &str) {
+    let (status, isi) = http(
+        port,
+        "GET",
+        &format!("/ws?{kueri}"),
+        "Upgrade: websocket\r\nConnection: Upgrade, close\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n",
+        "",
+    );
+    assert_eq!(status, 401, "{isi}");
+    assert!(isi.contains(pesan), "{isi}");
+}
+
 /// Klien WebSocket sederhana (blocking, satu thread per klien).
 struct Klien {
     stream: TcpStream,
@@ -79,7 +139,7 @@ struct Klien {
 }
 
 impl Klien {
-    fn sambung(port: u16, token: &str, nama: &str) -> Klien {
+    fn sambung(port: u16, tiket: &str, nama: &str) -> Klien {
         let alamat = ("127.0.0.1", port)
             .to_socket_addrs()
             .expect("alamat")
@@ -92,7 +152,7 @@ impl Klien {
             .ok();
         stream.set_nodelay(true).ok();
         let minta = format!(
-            "GET /ws?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+            "GET /ws?tiket={tiket} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
              Upgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
              Sec-WebSocket-Version: 13\r\n\r\n"
@@ -289,11 +349,16 @@ fn beban_20_klien_dunia_bersama() {
         }
     }
 
-    // 1) Sambungkan semua klien + tunggu sapaan `S`.
+    // 1) Tukar sesi LMS di HTTP; sambungkan semua klien + tunggu sapaan `S`.
     let mut klien: Vec<Klien> = Vec::new();
+    let mut tiket_pertama = String::new();
     for i in 0..(JUMLAH + 1) {
         let nama = format!("k{i}");
-        let mut k = Klien::sambung(port, &format!("token-beban-{i}"), &nama);
+        let tiket = minta_tiket(port, &format!("token-beban-{i}"));
+        if i == 0 {
+            tiket_pertama = tiket.clone();
+        }
+        let mut k = Klien::sambung(port, &tiket, &nama);
         let sapa = k
             .tunggu(Duration::from_secs(5), |m| m.starts_with("S|"))
             .unwrap_or_else(|| panic!("[{nama}] tidak menerima S"));
@@ -438,24 +503,59 @@ fn beban_20_klien_dunia_bersama() {
     klien[1].kirim("A|gabung");
     klien[2].kirim("A|gabung");
     let n1 = klien[1]
-        .tunggu(Duration::from_secs(6), |m| {
-            m.starts_with("N|") && m.contains("sukses")
-        })
+        .tunggu(Duration::from_secs(6), |m| m.starts_with("N|sukses|"))
         .expect("N sukses untuk klien 1");
     let n2 = klien[2]
-        .tunggu(Duration::from_secs(6), |m| {
-            m.starts_with("N|") && m.contains("sukses")
-        })
+        .tunggu(Duration::from_secs(6), |m| m.starts_with("N|sukses|"))
         .expect("N sukses untuk klien 2");
     println!("catatan: kelompok -> {n1} / {n2}");
+    let saldo = |conn: &rusqlite::Connection, id: i64| -> i64 {
+        conn.query_row(
+            "SELECT COALESCE((SELECT koin FROM ringkasan_ekonomi WHERE pengguna_id=?1),0)",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
     {
         let conn = rusqlite::Connection::open(&db).expect("buka db uji");
         let jumlah: i64 = conn
             .query_row("SELECT COUNT(*) FROM kelompok_event", [], |r| r.get(0))
             .expect("hitung kelompok_event");
-        assert!(jumlah >= 2, "baris kelompok_event {jumlah} < 2");
+        assert_eq!(jumlah, 2, "baris kelompok_event {jumlah} != 2");
+        assert_eq!(saldo(&conn, 10_001), 25);
+        assert_eq!(saldo(&conn, 10_002), 25);
+        assert_eq!(saldo(&conn, 10_003), 0, "akun lain tidak ikut dikreditkan");
         println!("catatan: kelompok_event = {jumlah} baris (reward tercatat)");
     }
+    // 6b) Tekan berulang: cooldown per akun, tidak ada sukses/koin/baris baru.
+    for _ in 0..3 {
+        for i in [1, 2] {
+            klien[i].kirim("A|gabung");
+            let pesan = klien[i]
+                .tunggu(Duration::from_secs(3), |m| m.starts_with("N|cooldown|"))
+                .expect("cooldown jelas saat tekan ulang");
+            assert!(pesan.contains("maksimal 1× per hari"), "{pesan}");
+        }
+    }
+    for i in [1, 2] {
+        let sisa = klien[i].kumpulkan(Duration::from_millis(250));
+        assert!(!sisa.iter().any(|m| m.starts_with("N|sukses|")), "{sisa:?}");
+        assert!(
+            !sisa.iter().any(|m| m.starts_with("N|cooldown|")),
+            "cooldown ganda: {sisa:?}"
+        );
+    }
+    {
+        let conn = rusqlite::Connection::open(&db).expect("buka db uji");
+        assert_eq!(saldo(&conn, 10_001), 25);
+        assert_eq!(saldo(&conn, 10_002), 25);
+        let jumlah: i64 = conn
+            .query_row("SELECT COUNT(*) FROM kelompok_event", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(jumlah, 2, "cooldown tidak boleh membuat baris baru");
+    }
+    println!("catatan: gabung berulang -> cooldown, saldo tetap 25/25");
 
     // 7) Putusnya klien di ruang 0 (indeks 19) memicu L ke klien lain
     //    di lingkar minat yang sama.
@@ -464,6 +564,23 @@ fn beban_20_klien_dunia_bersama() {
         .tunggu(Duration::from_secs(5), |m| m.starts_with("L|"))
         .expect("L saat klien ruang-0 putus");
     println!("catatan: siaran keluar {l}");
+
+    // 8) Token sesi utama di URL ditolak; tiket bekas dan kedaluwarsa ditolak.
+    tolak_ws(port, "token=token-beban-0", "Token LMS tidak boleh di URL");
+    tolak_ws(port, &format!("tiket={tiket_pertama}"), "sudah dipakai");
+    let kedaluwarsa = minta_tiket(port, "token-beban-0");
+    {
+        let conn = rusqlite::Connection::open(&db).expect("buka db uji");
+        conn.execute(
+            "UPDATE ws_tiket SET kedaluwarsa_epoch=?1 WHERE tiket=?2",
+            rusqlite::params![epoch() - 1, kedaluwarsa],
+        )
+        .unwrap();
+    }
+    tolak_ws(port, &format!("tiket={kedaluwarsa}"), "kedaluwarsa");
+    let (status, isi) = http(port, "POST", "/api/ws-tiket", "", "{}");
+    assert_eq!(status, 401, "tiket tanpa sesi: {isi}");
+    println!("catatan: token URL, tiket bekas, tiket kedaluwarsa -> 401");
 
     let _ = std::fs::remove_file(&db);
     println!("catatan: uji beban metaverse LULUS (21 klien)");

@@ -467,6 +467,29 @@ pub fn login(server: &str, email: &str, sandi: &str) -> Result<String, String> {
     json_string(&isi, "token").ok_or_else(|| "Balasan server tanpa token.".to_owned())
 }
 
+/// POST /api/ws-tiket -> tiket pendek; token LMS hanya di header Bearer.
+pub fn tiket_ws(server: &str, token: &str) -> Result<String, String> {
+    if token.is_empty() {
+        return Err("Sesi LMS tidak ada. Masuk lagi.".to_owned());
+    }
+    let tujuan = tujuan_dari(server)?;
+    let (status, isi) = kirim_http(&tujuan, "POST", "/api/ws-tiket", token, Some("{}"))?;
+    if status != 200 {
+        return Err(json_string(&isi, "pesan")
+            .unwrap_or_else(|| format!("Tiket WebSocket ditolak (HTTP {status}).")));
+    }
+    let tiket = json_string(&isi, "tiket")
+        .ok_or_else(|| "Server tidak mengembalikan tiket WebSocket.".to_owned())?;
+    if !(8..=128).contains(&tiket.len())
+        || !tiket
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err("Format tiket WebSocket tidak valid.".to_owned());
+    }
+    Ok(tiket)
+}
+
 /// GET /api/dasbor -> ringkasan akun (koin, badge, misi, inventaris).
 pub fn ambil_dasbor(server: &str, token: &str) -> Result<Dasbor, String> {
     let tujuan = tujuan_dari(server)?;

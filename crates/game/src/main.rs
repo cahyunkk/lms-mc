@@ -5154,6 +5154,10 @@ async fn main() {
         metaverse.poll(dt_animasi, waktu_dunia);
         #[cfg(not(target_arch = "wasm32"))]
         metaverse.jaga(&layar_lms.token, &layar_lms.server, waktu_dunia);
+        if let Some(jumlah) = metaverse.ambil_hadiah() {
+            eko.koin = eko.koin.saturating_add(jumlah as i32);
+            eko.simpan(false);
+        }
         if let Some((kx, ky, kz)) = metaverse.ambil_koreksi() {
             pemain = vec3(kx, ky, kz);
             kecepatan_y = 0.0;

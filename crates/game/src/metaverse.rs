@@ -266,9 +266,20 @@ mod ws_native {
         Some((opcode, payload, off + isi))
     }
 
-    /// Buka koneksi + handshake, lalu loop baca/tulis selamanya.
-    pub fn buka(url: String, jaring: Arc<Mutex<Jaring>>) {
-        let hasil = handshakedan_loop(&url, &jaring);
+    /// URL WebSocket memakai tiket, bukan token sesi LMS.
+    fn url_tiket(server: &str, tiket: &str) -> String {
+        let dasar = server
+            .trim_end_matches('/')
+            .replacen("https://", "wss://", 1)
+            .replacen("http://", "ws://", 1);
+        format!("{dasar}/ws?tiket={tiket}")
+    }
+
+    /// Buka koneksi + handshake, lalu loop baca/tulis selamanya. Tiket
+    /// diminta baru di thread ini setiap kali (termasuk reconnect).
+    pub fn buka(server: String, token: String, jaring: Arc<Mutex<Jaring>>) {
+        let hasil = crate::lms_native::tiket_ws(&server, &token)
+            .and_then(|tiket| handshakedan_loop(&url_tiket(&server, &tiket), &jaring));
         let mut j = jaring.lock().unwrap();
         j.status = Status::Mati;
         if let Err(e) = hasil {
@@ -435,10 +446,12 @@ mod ws_native {
 
         #[test]
         fn parse_url_ws_dasar() {
-            let (h, p, path) = parse_url("ws://127.0.0.1:3100/ws?token=abc").unwrap();
+            let url = url_tiket("http://127.0.0.1:3100/", "tiket-uji");
+            let (h, p, path) = parse_url(&url).unwrap();
             assert_eq!(h, "127.0.0.1");
             assert_eq!(p, 3100);
-            assert_eq!(path, "/ws?token=abc");
+            assert_eq!(path, "/ws?tiket=tiket-uji");
+            assert!(!url.contains("token="));
         }
     }
 }
@@ -491,7 +504,6 @@ pub struct Metaverse {
     /// Sudah pernah mencoba sambung (mencegah sambung ganda).
     pub sudah_sambung: bool,
     coba_lagi_pada: f64,
-    url_native: String,
 
     // Identitas & ruang (dari `S`/`D`).
     pub id_saya: i64,
@@ -512,6 +524,7 @@ pub struct Metaverse {
     pub sistem: VecDeque<String>,
     pub online: Vec<String>,
     pub profil: Option<Profil>,
+    hadiah_terkini: Option<i64>,
 
     // Koreksi posisi dari server (anti teleport) + posisi tersimpan.
     pub koreksi: Option<(f32, f32, f32)>,
@@ -543,7 +556,6 @@ impl Metaverse {
             jaring: Arc::new(Mutex::new(Jaring::baru())),
             sudah_sambung: false,
             coba_lagi_pada: 0.0,
-            url_native: String::new(),
             id_saya: 0,
             distrik: 0,
             ruang: 0,
@@ -558,6 +570,7 @@ impl Metaverse {
             sistem: VecDeque::new(),
             online: Vec::new(),
             profil: None,
+            hadiah_terkini: None,
             koreksi: None,
             posisi_server: None,
             gerak_antre: None,
@@ -615,20 +628,13 @@ impl Metaverse {
             } else {
                 server.trim_end_matches('/').to_owned()
             };
-            let url = format!(
-                "{}/ws?token={}",
-                dasar
-                    .replacen("https://", "wss://", 1)
-                    .replacen("http://", "ws://", 1),
-                token
-            );
-            self.url_native = url.clone();
+            let token = token.to_owned();
             {
                 let mut j = self.jaring.lock().unwrap();
                 j.status = Status::Menyambung;
             }
             let jaring = self.jaring.clone();
-            let _ = std::thread::spawn(move || ws_native::buka(url, jaring));
+            let _ = std::thread::spawn(move || ws_native::buka(dasar, token, jaring));
         }
     }
 
@@ -651,37 +657,19 @@ impl Metaverse {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let url = if self.url_native.is_empty() {
-                    let dasar = if server.is_empty() {
-                        "http://127.0.0.1:3100".to_owned()
-                    } else {
-                        server.trim_end_matches('/').to_owned()
-                    };
-                    format!(
-                        "{}/ws?token={}",
-                        dasar
-                            .replacen("https://", "wss://", 1)
-                            .replacen("http://", "ws://", 1),
-                        token
-                    )
+                let dasar = if server.is_empty() {
+                    "http://127.0.0.1:3100".to_owned()
                 } else {
-                    // Segarkan token pada URL lama.
-                    let dasar_token = self
-                        .url_native
-                        .split("?token=")
-                        .next()
-                        .unwrap_or("")
-                        .to_owned();
-                    format!("{dasar_token}?token={token}")
+                    server.trim_end_matches('/').to_owned()
                 };
-                self.url_native = url.clone();
+                let token = token.to_owned();
                 {
                     let mut j = self.jaring.lock().unwrap();
                     j.status = Status::Menyambung;
                     j.galat = None;
                 }
                 let jaring = self.jaring.clone();
-                let _ = std::thread::spawn(move || ws_native::buka(url, jaring));
+                let _ = std::thread::spawn(move || ws_native::buka(dasar, token, jaring));
             }
         }
     }
@@ -943,6 +931,11 @@ impl Metaverse {
 
     // ----- Konsumsi hasil -----
 
+    /// Ambil hadiah yang benar-benar dikreditkan server (sekali pakai).
+    pub fn ambil_hadiah(&mut self) -> Option<i64> {
+        self.hadiah_terkini.take()
+    }
+
     /// Ambil koreksi posisi server (sekali pakai).
     pub fn ambil_koreksi(&mut self) -> Option<(f32, f32, f32)> {
         self.koreksi.take()
@@ -1161,6 +1154,13 @@ impl Metaverse {
                     } else {
                         String::new()
                     };
+                    if bagian[1] == "sukses" && bagian.len() >= 4 {
+                        if let Ok(jumlah) = bagian[3].parse::<i64>() {
+                            if jumlah > 0 && jumlah <= 25 {
+                                self.hadiah_terkini = Some(jumlah);
+                            }
+                        }
+                    }
                     self.sistem.push_back(isi);
                     self.pangkas();
                 }
@@ -1818,5 +1818,17 @@ mod uji {
         mv.terapkan("W|1|2|3");
         assert_eq!(mv.ambil_koreksi(), Some((1.0, 2.0, 3.0)));
         assert_eq!(mv.ambil_koreksi(), None);
+    }
+
+    #[test]
+    fn hadiah_hanya_dari_sukses_server_dan_sekali() {
+        let mut mv = Metaverse::baru();
+        mv.terapkan("N|cooldown|Maksimal 1× per hari.");
+        assert_eq!(mv.ambil_hadiah(), None);
+        mv.terapkan("N|sukses|Hadiah tercatat.|25");
+        assert_eq!(mv.ambil_hadiah(), Some(25));
+        assert_eq!(mv.ambil_hadiah(), None);
+        mv.terapkan("N|sukses|Hadiah tidak valid.|100");
+        assert_eq!(mv.ambil_hadiah(), None);
     }
 }
