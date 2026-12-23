@@ -4257,7 +4257,10 @@ async fn api_ws_tiket(
         );
     };
     let Some(pengguna) = pengguna_dari_token(&state, &token) else {
-        return galat(StatusCode::UNAUTHORIZED, "Sesi tidak valid atau kedaluwarsa.");
+        return galat(
+            StatusCode::UNAUTHORIZED,
+            "Sesi tidak valid atau kedaluwarsa.",
+        );
     };
     let (tiket, kedaluwarsa) = tiket_ws_baru(&state, pengguna);
     Json(TiketBalas {

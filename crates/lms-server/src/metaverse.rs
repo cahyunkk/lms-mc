@@ -1426,7 +1426,10 @@ mod uji {
         let mut rx3 = penerima.remove(0);
         kelompok_gabung(&state, 73);
         let m3 = rx3.try_recv().expect("pesan utk C");
-        assert!(m3.starts_with("N|sukses"), "C yang belum klaim hari ini: {m3}");
+        assert!(
+            m3.starts_with("N|sukses"),
+            "C yang belum klaim hari ini: {m3}"
+        );
         assert_eq!(koin(73), 25, "C dikreditkan penuh");
         // A & B yang sudah klaim tetap mendapat cooldown, bukan sukses.
         for (label, rx) in [("A", &mut rx1), ("B", &mut rx2)] {
