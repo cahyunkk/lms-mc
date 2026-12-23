@@ -1443,11 +1443,14 @@ fn kelompok_gabung_pada(state: &AppState, id: i64, sekarang: i64) {
 
     let mut db = state.db.lock().unwrap();
     for (pid, tx) in &peserta {
+        // Peserta cooldown yang menekan sebelumnya sudah mendapat pesan
+        // saat tekan solo; jangan mengirimnya lagi ketika teman menekan.
         let pesan = match kredit_kelompok(&mut db, *pid, hari) {
             Ok(true) => format!(
                 "N|sukses|Kerja sama tim tercatat. +{} EW Coin masuk akunmu.|{}",
                 HADIAH_KELOMPOK, HADIAH_KELOMPOK
             ),
+            Ok(false) if *pid != id => continue,
             Ok(false) => format!("N|cooldown|{PESAN_COOLDOWN}"),
             Err(e) => {
                 eprintln!("level=error event=kelompok_kredit_gagal pengguna={pid} galat={e}");
@@ -1616,7 +1619,10 @@ mod uji {
         kelompok_gabung_pada(&state, 1, awal + 60);
         assert!(pesan(&mut a)[0].starts_with("N|cooldown|"));
         kelompok_gabung_pada(&state, 2, awal + 61);
-        assert!(pesan(&mut a)[0].starts_with("N|cooldown|"));
+        assert!(
+            pesan(&mut a).is_empty(),
+            "cooldown sebelumnya tidak boleh dikirim ulang"
+        );
         assert!(pesan(&mut b)[0].starts_with("N|sukses|"));
         let mut db = state.db.lock().unwrap();
         assert_eq!(saldo(&db, 1), 25, "event lama tidak membuka cap hari ini");

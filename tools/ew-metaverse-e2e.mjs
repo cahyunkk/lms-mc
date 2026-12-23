@@ -528,8 +528,8 @@ try {
     hasil.dasbor?.ok === true &&
     hasil.dasbor?.kelompok >= 1 &&
     hasil.dasbor?.online >= 2 &&
-    hasil.cooldownA >= 2 &&
-    hasil.cooldownB >= 2 &&
+    hasil.cooldownA === 2 &&
+    hasil.cooldownB === 2 &&
     hasil.suksesA === 1 &&
     hasil.suksesB === 1 &&
     hasil.cooldownSaldoTetap === true &&

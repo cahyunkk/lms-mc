@@ -541,6 +541,10 @@ fn beban_20_klien_dunia_bersama() {
     for i in [1, 2] {
         let sisa = klien[i].kumpulkan(Duration::from_millis(250));
         assert!(!sisa.iter().any(|m| m.starts_with("N|sukses|")), "{sisa:?}");
+        assert!(
+            !sisa.iter().any(|m| m.starts_with("N|cooldown|")),
+            "cooldown ganda: {sisa:?}"
+        );
     }
     {
         let conn = rusqlite::Connection::open(&db).expect("buka db uji");
