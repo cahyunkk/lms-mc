@@ -913,10 +913,13 @@ miniquad_add_plugin({register_plugin: function(io) {
     ewSimpanAvatar(warna, aksesori, topi);
   };
   // --- Dunia bersama multiplayer (metaverse): WebSocket ke /ws ---
-  // Transport web/APK: browser membuat koneksi; token dibaca dari
-  // localStorage namespace pengguna (sama dengan ewApiFetch), basis
-  // URL dari ?api= / localStorage ew-server (proxy APK) / origin.
-  var ewWs = {sock: null, antre: [], status: 0};
+  // Transport web/APK: browser membuat koneksi. Token LMS dibaca dari
+  // localStorage namespace pengguna (sama dengan ewApiFetch) TETAPI
+  // tidak pernah masuk URL: token ditukar dulu ke tiket WS sekali
+  // pakai berumur pendek (POST /api/ws-tiket, header Authorization),
+  // lalu tiket itu dipakai sekali di /ws?tiket=. Basis URL dari ?api= /
+  // localStorage ew-server (proxy APK) / origin.
+  var ewWs = {sock: null, antre: [], status: 0, bukaId: 0};
   // Cermin untuk uji e2e: status + riwayat pesan masuk/keluar.
   window.__ewWs = ewWs;
   window.__ewWsRiwayat = [];
@@ -937,26 +940,61 @@ miniquad_add_plugin({register_plugin: function(io) {
     var protokol = window.location.protocol === "https:" ? "wss:" : "ws:";
     return protokol + "//" + window.location.host + "/ws";
   }
+  function ewTiketUrl() {
+    if (EW_API_BASE) {
+      return EW_API_BASE.replace(/\/+$/, "") + "/api/ws-tiket";
+    }
+    try {
+      var s = window.localStorage.getItem("ew-server");
+      if (s && /^https?:\/\//.test(s)) {
+        return s.replace(/\/+$/, "") + "/api/ws-tiket";
+      }
+    } catch (e) {}
+    return window.location.origin + "/api/ws-tiket";
+  }
   io.env.ew_ws_buka = function() {
     try {
-      if (ewWs.sock && (ewWs.status === 1 || ewWs.status === 2)) { return 0; }
+      // status 1 = ambil tiket/handshake sedang berjalan;2 = terhubung.
+      if (ewWs.status === 1 || (ewWs.sock && ewWs.status === 2)) { return 0; }
       var token = ewToken();
       if (!token) { ewWs.status = -1; return -1; }
-      var ws = new WebSocket(ewWsUrl() + "?token=" + encodeURIComponent(token));
-      ewWs.sock = ws;
       ewWs.status = 1;
       ewWs.antre = [];
-      ws.onopen = function() { if (ewWs.sock === ws) { ewWs.status = 2; } };
-      ws.onmessage = function(ev) {
-        var teks = String(ev.data);
-        ewWsCatat("<-", teks);
-        ewWs.antre.push(teks);
-        if (ewWs.antre.length > 500) { ewWs.antre.shift(); }
-      };
-      ws.onclose = function() {
-        if (ewWs.sock === ws) { ewWs.sock = null; ewWs.status = 0; }
-      };
-      ws.onerror = function() { if (ewWs.sock === ws) { ewWs.status = -1; } };
+      ewWs.bukaId = ewWs.bukaId + 1;
+      var id = ewWs.bukaId;
+      // Token LMS TIDAK masuk URL: tukar ke tiket WS sekali pakai.
+      var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
+      var jeda = setTimeout(function() {
+        try { if (ac) { ac.abort(); } } catch (e) {}
+      }, 8000);
+      fetch(ewTiketUrl(), {
+        method: "POST",
+        headers: {"Authorization": "Bearer " + token},
+        signal: ac ? ac.signal : undefined
+      }).then(function(r) {
+        if (!r.ok) { throw new Error("tiket HTTP " + r.status); }
+        return r.json();
+      }).then(function(j) {
+        if (id !== ewWs.bukaId) { return; } // sudah digantikan/tutup
+        if (!j || !j.tiket) { ewWs.status = -1; return; }
+        var ws = new WebSocket(ewWsUrl() + "?tiket=" + encodeURIComponent(j.tiket));
+        ewWs.sock = ws;
+        ws.onopen = function() { if (ewWs.sock === ws) { ewWs.status = 2; } };
+        ws.onmessage = function(ev) {
+          var teks = String(ev.data);
+          ewWsCatat("<-", teks);
+          ewWs.antre.push(teks);
+          if (ewWs.antre.length > 500) { ewWs.antre.shift(); }
+        };
+        ws.onclose = function() {
+          if (ewWs.sock === ws) { ewWs.sock = null; ewWs.status = 0; }
+        };
+        ws.onerror = function() { if (ewWs.sock === ws) { ewWs.status = -1; } };
+      }).catch(function() {
+        if (id === ewWs.bukaId && ewWs.status === 1) { ewWs.status = -1; }
+      }).then(function() {
+        clearTimeout(jeda);
+      });
       return 0;
     } catch (e) { ewWs.status = -1; return -1; }
   };
@@ -983,6 +1021,7 @@ miniquad_add_plugin({register_plugin: function(io) {
     return n;
   };
   io.env.ew_ws_tutup = function() {
+    ewWs.bukaId = ewWs.bukaId + 1; // batalkan tiket yang sedang diambil
     try { if (ewWs.sock) { ewWs.sock.close(); } } catch (e) {}
     ewWs.sock = null;
     ewWs.status = 0;

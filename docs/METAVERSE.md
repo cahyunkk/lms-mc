@@ -2,8 +2,11 @@
 
 Entrepreneur World v0.14.0+ memakai **satu server LMS** untuk website,
 APK, dan EXE. Mode multiplayer "dunia bersama" memakai WebSocket di
-jalur yang sama: `ws://<server>:3100/ws` dengan **token LMS yang sama**
-(tidak ada akun/DB terpisah).
+jalur yang sama: `ws://<server>:3100/ws?tiket=…` dengan **tiket WS
+sekali pakai berumur pendek** yang ditukar dari sesi login LMS
+(`POST /api/ws-tiket`, header `Authorization: Bearer`) — **token LMS
+tidak pernah masuk URL** (bisa tersimpan di log/proxy). Tidak ada
+akun/DB terpisah.
 
 - Kode server: `crates/lms-server/src/metaverse.rs` (hub, validasi
   gerak, chat, misi kelompok, posisi persisten `dunia_posisi`).
@@ -57,6 +60,9 @@ Siapkan dua akun berbeda (mis. `siswa@mulaiusaha.id/siswa123` dan
        (atau ketik `/gabung`) → dua-duanya menerima notifikasi sukses
        dan **+25 EW Coin tercatat di akun masing-masing** (cek
        `https://<server>/` dasbor → bagian Dunia Bersama/Koin).
+       Hadiah **maksimal 1× per hari per akun** (cap anti-farming):
+       menekan GABUNG lagi di hari yang sama hanya memberi pesan
+       cooldown yang jelas, koin tidak bertambah.
 5. [ ] Logout/login ulang: posisi terakhir dipulih dari server
        (indikator sapaan `ada posisi`), koin/inventaris/progres/badge
        tetap (satu DB).
@@ -82,6 +88,23 @@ disembunyikan dan jarak render pemain diatur lewat state
 - Angka latensi/bandwidth aktual tercatat di log uji beban
   (`cargo test -p lms-server --test beban_metaverse` →21 klien nyata)
   dan e2e CI job `uji metaverse` (dua Chrome, screenshot bukti).
+
+## Batas bukti (jujur) — apa yang TIDAK dibuktikan CI
+
+- **e2e dua Chrome (job `uji metaverse`) dan uji beban 21 klien WS
+  (`beban_metaverse`) = bukti server/website.** Keduanya membuktikan
+  protokol, hub, chat, gerak tersinkron, reconnect, dan cap koin
+  berjalan benar di lingkungan server — **bukan** bukti APK Samsung
+  asli, EXE di Windows, maupun FPS/kinerja 20 avatar di perangkat
+  nyata. Log `t_ms`/latensi = catatan server, bukan angka perangkat.
+- **Metaverse "terbukti" penuh HANYA dari bukti perangkat nyata**:
+  **dua akun LMS asli saling melihat avatar bergerak dan chat dua arah
+  di dua perangkat nyata** (checklist manual di atas). Sisanya
+  (uji otomatis CI) hanya prasyarat teknis agar bukti itu mungkin.
+- **Satu sistem**: satu repo, satu akun LMS, satu database, progres
+  per akun tidak tercampur, dan offline hanya cache sementara.
+  **Gamifikasi ≠ metaverse** — bukti koin/misi/badge tidak otomatis
+  membuktikan dunia 3D, dan sebaliknya.
 
 ## Yang belum ada (batas jujur v1)
 

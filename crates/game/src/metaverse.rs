@@ -267,8 +267,11 @@ mod ws_native {
     }
 
     /// Buka koneksi + handshake, lalu loop baca/tulis selamanya.
-    pub fn buka(url: String, jaring: Arc<Mutex<Jaring>>) {
-        let hasil = handshakedan_loop(&url, &jaring);
+    /// `url_dasar` = `ws://host:port/ws` TANPA query: tiket WS sekali
+    /// pakai diambil dari sesi di sini, sehingga token LMS tidak pernah
+    /// berada di URL (audit: token di query WS).
+    pub fn buka(url_dasar: String, token: String, jaring: Arc<Mutex<Jaring>>) {
+        let hasil = handshakedan_loop(&url_dasar, &token, &jaring);
         let mut j = jaring.lock().unwrap();
         j.status = Status::Mati;
         if let Err(e) = hasil {
@@ -276,8 +279,18 @@ mod ws_native {
         }
     }
 
-    fn handshakedan_loop(url: &str, jaring: &Arc<Mutex<Jaring>>) -> Result<(), String> {
-        let (host, port, path) = parse_url(url).ok_or("URL WS tidak valid")?;
+    fn handshakedan_loop(
+        url_dasar: &str,
+        token: &str,
+        jaring: &Arc<Mutex<Jaring>>,
+    ) -> Result<(), String> {
+        // Tukar sesi → tiket WS sekali pakai (berumur pendek).
+        let http = url_dasar
+            .replacen("wss://", "https://", 1)
+            .replacen("ws://", "http://", 1);
+        let tiket = crate::lms_native::tiket_ws(&http, token)?;
+        let url = format!("{url_dasar}?tiket={tiket}");
+        let (host, port, path) = parse_url(&url).ok_or("URL WS tidak valid")?;
         let alamat = (host.as_str(), port)
             .to_socket_addrs()
             .map_err(|e| format!("DNS: {e}"))?
@@ -435,10 +448,10 @@ mod ws_native {
 
         #[test]
         fn parse_url_ws_dasar() {
-            let (h, p, path) = parse_url("ws://127.0.0.1:3100/ws?token=abc").unwrap();
+            let (h, p, path) = parse_url("ws://127.0.0.1:3100/ws?tiket=abc").unwrap();
             assert_eq!(h, "127.0.0.1");
             assert_eq!(p, 3100);
-            assert_eq!(path, "/ws?token=abc");
+            assert_eq!(path, "/ws?tiket=abc");
         }
     }
 }
@@ -615,12 +628,13 @@ impl Metaverse {
             } else {
                 server.trim_end_matches('/').to_owned()
             };
+            // Basis TANPA query — tiket WS sekali pakai diambil di
+            // thread (token tidak pernah masuk URL).
             let url = format!(
-                "{}/ws?token={}",
+                "{}/ws",
                 dasar
                     .replacen("https://", "wss://", 1)
-                    .replacen("http://", "ws://", 1),
-                token
+                    .replacen("http://", "ws://", 1)
             );
             self.url_native = url.clone();
             {
@@ -628,7 +642,8 @@ impl Metaverse {
                 j.status = Status::Menyambung;
             }
             let jaring = self.jaring.clone();
-            let _ = std::thread::spawn(move || ws_native::buka(url, jaring));
+            let token = token.to_owned();
+            let _ = std::thread::spawn(move || ws_native::buka(url, token, jaring));
         }
     }
 
@@ -658,21 +673,15 @@ impl Metaverse {
                         server.trim_end_matches('/').to_owned()
                     };
                     format!(
-                        "{}/ws?token={}",
+                        "{}/ws",
                         dasar
                             .replacen("https://", "wss://", 1)
-                            .replacen("http://", "ws://", 1),
-                        token
+                            .replacen("http://", "ws://", 1)
                     )
                 } else {
-                    // Segarkan token pada URL lama.
-                    let dasar_token = self
-                        .url_native
-                        .split("?token=")
-                        .next()
-                        .unwrap_or("")
-                        .to_owned();
-                    format!("{dasar_token}?token={token}")
+                    // Basis tersimpan (tanpa query) — setiap percobaan
+                    // memakai tiket WS segar, sekali pakai.
+                    self.url_native.clone()
                 };
                 self.url_native = url.clone();
                 {
@@ -681,7 +690,8 @@ impl Metaverse {
                     j.galat = None;
                 }
                 let jaring = self.jaring.clone();
-                let _ = std::thread::spawn(move || ws_native::buka(url, jaring));
+                let token = token.to_owned();
+                let _ = std::thread::spawn(move || ws_native::buka(url, token, jaring));
             }
         }
     }

@@ -3,13 +3,16 @@
 //! ini (`CARGO_BIN_EXE_lms-server`) dengan DB sementara.
 //!
 //! Ambang yang diverifikasi (target milestone ≥20 pemain/instance):
-//! 1. 21 klien login token LMS → `S` sapa + `O` daftar online penuh.
+//! 1. 21 klien menukar token LMS → tiket WS sekali pakai → `S` sapa
+//!    + `O` daftar online penuh (token tidak pernah di URL).
 //! 2. 20 klien di ruang 0 semuanya saling terima `R` (broadcast gerak).
 //! 3. Klien ke-21 masuk `ruang` instance baru (`D|…|1|…`).
 //! 4. Chat global diterima SEMUA klien lintas ruang.
 //! 5. Teleport ditolak dengan koreksi `W`.
-//! 6. Misi kelompok Plaza Pusat memberi `N|sukses` + baris DB.
+//! 6. Misi kelompok Plaza Pusat memberi `N|sukses` + baris DB; tekan
+//!    ulang dalam cooldown harian → `N|cooldown`, koin TIDAK bertambah.
 //! 7. Putusnya satu klien memicu `L` ke klien lain.
+//! 8. Tiket WS bekas (sudah dipakai) ditolak handshake (401).
 //! Waktu broadcast ikut dicetak sebagai catatan latensi.
 
 use std::io::{Read, Write};
@@ -76,10 +79,87 @@ struct Klien {
     stream: TcpStream,
     buf: Vec<u8>,
     nama: String,
+    /// Tiket WS sekali pakai yang dipakai klien ini (untuk uji bekas).
+    tiket: String,
+}
+
+/// Tukar token sesi → tiket WS sekali pakai (POST /api/ws-tiket).
+/// Token tidak pernah masuk URL handshake (audit: token di query WS).
+fn minta_tiket(port: u16, token: &str) -> String {
+    let alamat = ("127.0.0.1", port)
+        .to_socket_addrs()
+        .expect("alamat tiket")
+        .next()
+        .expect("resolved tiket");
+    let mut stream =
+        TcpStream::connect_timeout(&alamat, Duration::from_secs(5)).expect("connect tiket");
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    let minta = format!(
+        "POST /api/ws-tiket HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+         Authorization: Bearer {token}\r\nContent-Length: 0\r\n\
+         Connection: close\r\n\r\n"
+    );
+    stream
+        .write_all(minta.as_bytes())
+        .expect("tulis minta tiket");
+    let mut balasan = String::new();
+    stream
+        .read_to_string(&mut balasan)
+        .expect("baca balasan tiket");
+    assert!(
+        balasan.contains(" 200 "),
+        "minta tiket ditolak: {}",
+        balasan.lines().next().unwrap_or("?")
+    );
+    let pola = "\"tiket\":\"";
+    let i = balasan.find(pola).expect("balasan memuat kunci tiket") + pola.len();
+    let sisa = &balasan[i..];
+    let akhir = sisa.find('"').expect("nilai tiket tertutup");
+    assert!(!sisa[..akhir].is_empty(), "tiket kosong");
+    sisa[..akhir].to_owned()
+}
+
+/// Coba handshake `/ws?tiket=…` tanpa ekspektasi sukses; kembalikan
+/// baris status HTTP pertama (mis. `HTTP/1.1 401 Unauthorized`).
+fn coba_ws_tiket(port: u16, tiket: &str) -> String {
+    let alamat = ("127.0.0.1", port)
+        .to_socket_addrs()
+        .expect("alamat uji")
+        .next()
+        .expect("resolved uji");
+    let mut stream =
+        TcpStream::connect_timeout(&alamat, Duration::from_secs(5)).expect("connect uji");
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    let minta = format!(
+        "GET /ws?tiket={tiket} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+         Upgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n"
+    );
+    stream.write_all(minta.as_bytes()).expect("tulis uji");
+    let mut header = Vec::new();
+    loop {
+        let mut b = [0u8; 1];
+        match stream.read(&mut b) {
+            Ok(0) => break,
+            Ok(_) => header.push(b[0]),
+            Err(e) => panic!("timeout uji handshake: {e}"),
+        }
+        if header.len() > 8192 || header.windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&header)
+        .lines()
+        .next()
+        .unwrap_or("?")
+        .to_owned()
 }
 
 impl Klien {
     fn sambung(port: u16, token: &str, nama: &str) -> Klien {
+        // Tiket sekali pakai dulu, baru handshake dengan `?tiket=`.
+        let tiket = minta_tiket(port, token);
         let alamat = ("127.0.0.1", port)
             .to_socket_addrs()
             .expect("alamat")
@@ -92,7 +172,7 @@ impl Klien {
             .ok();
         stream.set_nodelay(true).ok();
         let minta = format!(
-            "GET /ws?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+            "GET /ws?tiket={tiket} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
              Upgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
              Sec-WebSocket-Version: 13\r\n\r\n"
@@ -102,6 +182,7 @@ impl Klien {
             stream,
             buf: Vec::new(),
             nama: nama.to_owned(),
+            tiket,
         };
         let mut header = Vec::new();
         loop {
@@ -435,6 +516,7 @@ fn beban_20_klien_dunia_bersama() {
     println!("catatan: teleport ditolak -> {w}");
 
     // 6) Misi kelompok di Plaza Pusat: dua klien menekan gabung.
+    //    Kredit = maks 1×/hari/akun (cap anti-farming per-menit lama).
     klien[1].kirim("A|gabung");
     klien[2].kirim("A|gabung");
     let n1 = klien[1]
@@ -448,13 +530,61 @@ fn beban_20_klien_dunia_bersama() {
         })
         .expect("N sukses untuk klien 2");
     println!("catatan: kelompok -> {n1} / {n2}");
-    {
+    let (koin1, koin2, baris) = {
         let conn = rusqlite::Connection::open(&db).expect("buka db uji");
         let jumlah: i64 = conn
             .query_row("SELECT COUNT(*) FROM kelompok_event", [], |r| r.get(0))
             .expect("hitung kelompok_event");
         assert!(jumlah >= 2, "baris kelompok_event {jumlah} < 2");
-        println!("catatan: kelompok_event = {jumlah} baris (reward tercatat)");
+        let koin = |id: i64| -> i64 {
+            conn.query_row(
+                "SELECT koin FROM ringkasan_ekonomi WHERE pengguna_id=?1",
+                rusqlite::params![id],
+                |r| r.get(0),
+            )
+            .unwrap_or(-1)
+        };
+        let k1 = koin(10_001); // klien index 1
+        let k2 = koin(10_002); // klien index 2
+        assert_eq!((k1, k2), (25, 25), "kedua akun menerima +25");
+        println!("catatan: kelompok_event = {jumlah} baris, koin {k1}/{k2}");
+        (k1, k2, jumlah)
+    };
+
+    // 6b) Tekan GABUNG BERULANG dalam cooldown harian: TIDAK menambah
+    //     koin/baris — hanya `N|cooldown` yang jelas (audit farming).
+    klien[1].kirim("A|gabung");
+    klien[2].kirim("A|gabung");
+    let c1 = klien[1]
+        .tunggu(Duration::from_secs(6), |m| m.starts_with("N|cooldown"))
+        .expect("N cooldown untuk klien 1");
+    let c2 = klien[2]
+        .tunggu(Duration::from_secs(6), |m| m.starts_with("N|cooldown"))
+        .expect("N cooldown untuk klien 2");
+    assert!(
+        c1.contains("1× per hari") && c2.contains("1× per hari"),
+        "pesan cooldown jelas: {c1} / {c2}"
+    );
+    {
+        let conn = rusqlite::Connection::open(&db).expect("buka db uji");
+        let jumlah: i64 = conn
+            .query_row("SELECT COUNT(*) FROM kelompok_event", [], |r| r.get(0))
+            .expect("hitung kelompok_event ulang");
+        let koin = |id: i64| -> i64 {
+            conn.query_row(
+                "SELECT koin FROM ringkasan_ekonomi WHERE pengguna_id=?1",
+                rusqlite::params![id],
+                |r| r.get(0),
+            )
+            .unwrap_or(-1)
+        };
+        assert_eq!(jumlah, baris, "tekan ulang tidak menambah baris event");
+        assert_eq!(
+            (koin(10_001), koin(10_002)),
+            (koin1, koin2),
+            "tekan ulang dalam cooldown TIDAK menambah koin"
+        );
+        println!("catatan: cooldown kelompok terverifikasi (koin tetap {koin1}/{koin2})");
     }
 
     // 7) Putusnya klien di ruang 0 (indeks 19) memicu L ke klien lain
@@ -464,6 +594,16 @@ fn beban_20_klien_dunia_bersama() {
         .tunggu(Duration::from_secs(5), |m| m.starts_with("L|"))
         .expect("L saat klien ruang-0 putus");
     println!("catatan: siaran keluar {l}");
+
+    // 8) Tiket WS BEKAS: sudah dipakai saat sambung tadi → handshake
+    //    ulang dengan tiket yang sama DITOLAK (401), bukan 101.
+    let bekas = klien[0].tiket.clone();
+    let status = coba_ws_tiket(port, &bekas);
+    assert!(
+        status.contains("401"),
+        "tiket bekas harus ditolak 401, dapat: {status}"
+    );
+    println!("catatan: tiket bekas ditolak -> {status}");
 
     let _ = std::fs::remove_file(&db);
     println!("catatan: uji beban metaverse LULUS (21 klien)");

@@ -1,7 +1,9 @@
 //! Dunia bersama multiplayer (metaverse Entrepreneur World).
 //!
-//! Hub WebSocket di `/ws`: login memakai token LMS yang sama
-//! (`pengguna_dari_token`), lalu semua pesan teks dipisah `|` dengan
+//! Hub WebSocket di `/ws`: klien menukar sesi login LMS untuk TIKET
+//! WS sekali pakai berumur pendek (`POST /api/ws-tiket` →
+//! `GET /ws?tiket=` — token sesi tidak pernah masuk URL), lalu semua
+//! pesan teks dipisah `|` dengan
 //! escape `\`→`\\`, `|`→`\p`, newline→`\n` (protokol ringan tanpa
 //! dependensi JSON di klien game). C→S: `G` gerak, `K` chat, `E` emote,
 //! `P` profil, `A` aksi (misalnya misi kelompok), `Q` keluar. S→C:
@@ -27,7 +29,7 @@ use futures_util::{SinkExt, StreamExt};
 use rusqlite::params;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-use crate::{epoch_sekarang, notifikasi, pengguna_dari_token, AppState, Pengguna};
+use crate::{epoch_sekarang, notifikasi, AppState, Pengguna};
 
 /// Batas pemain per ruang/instance distrik (target performa ≥20).
 const CAP_RUANG: usize = 20;
@@ -363,19 +365,38 @@ fn muat_posisi(db: &rusqlite::Connection, id: i64) -> Option<(f32, f32, f32, f32
     .ok()
 }
 
-/// Handler HTTP: autentikasi token dari query `?token=` lalu upgrade WS.
-/// Token dipakai karena browser tidak bisa menyisipkan header
-/// Authorization pada handshake WebSocket.
+/// Handler HTTP: tukar TIKET WS sekali pakai (`?tiket=` dari POST
+/// /api/ws-tiket) lalu upgrade WS. Token sesi LMS DITOLAK di URL
+/// (audit: token tidak boleh berada di query string — log/proxy bisa
+/// menyimpannya); tiket acak berumur pendek hanya berlaku sekali.
 pub async fn handler_ws(
     State(state): State<AppState>,
     Query(kueri): Query<HashMap<String, String>>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let Some(token) = kueri.get("token").map(|s| s.as_str()) else {
-        return (StatusCode::UNAUTHORIZED, "token wajib").into_response();
+    if kueri.contains_key("token") {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "token LMS tidak diizinkan di URL; minta tiket WS sekali pakai di POST /api/ws-tiket",
+        )
+            .into_response();
+    }
+    let Some(tiket) = kueri.get("tiket").map(|s| s.as_str()) else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "tiket wajib: GET /ws?tiket=<dari POST /api/ws-tiket>",
+        )
+            .into_response();
     };
-    let Some(pengguna) = pengguna_dari_token(&state, token) else {
-        return (StatusCode::UNAUTHORIZED, "token tidak valid").into_response();
+    let pengguna = match crate::tiket_ws_tukar(&state, tiket) {
+        Ok(p) => p,
+        Err(alasan) => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                format!("tiket WS {alasan}; minta lagi di POST /api/ws-tiket"),
+            )
+                .into_response()
+        }
     };
     // Kapasitas global: admin tetap boleh masuk (untuk moderasi).
     let admin = pengguna.role == "admin" || pengguna.role == "pemedit";
@@ -1050,8 +1071,12 @@ fn profil(state: &AppState, dari_id: i64, target_id: i64) {
 }
 
 /// Misi kelompok: ≥2 pemain dalam radius Plaza Pusat yang menekan
-/// "gabung" dalam jendela 20 detik → hadiah masuk akun masing-masing
-/// (idempoten via `kelompok_event`), terlihat di dasbor website.
+/// "gabung" dalam jendela 20 detik → hadiah masuk akun masing-masing.
+/// CAP ANTI-FARMING: maksimal 1× hadiah per akun per hari (idempoten
+/// via PK `kelompok_event` + `event_id` harian) — menekan berulang
+/// dalam cooldown tidak menambah koin; akun yang sudah klaim mendapat
+/// pesan `N|cooldown`, hanya akun yang benar-benar dikreditkan yang
+/// mendapat `N|sukses`.
 fn kelompok_gabung(state: &AppState, id: i64) {
     let sekarang = epoch_sekarang();
     let (tx_saya, dekat_plaza_saya, peserta) = {
@@ -1099,23 +1124,64 @@ fn kelompok_gabung(state: &AppState, id: i64) {
         return;
     }
 
-    // Kredit hadiah idempoten per akun (sekali per menit per akun).
-    let event_id = format!("kelompok-{}", sekarang / 60);
+    // Kredit hadiah idempoten per akun: CAP harian 1×/akun (bukan
+    // per-menit — audit farming koin). `event_id` harian + PK
+    // (pengguna_id,event_id) menolak baris kedua, sehingga tekan
+    // berulang dalam cooldown TIDAK menambah koin. Pesan dikirim
+    // PER AKUN: `N|sukses` hanya bila baris baru + koin benar-benar
+    // naik; yang sudah klaim hari ini mendapat `N|cooldown` jelas.
+    let event_id = format!("kelompok-harian-{}", sekarang / 86_400);
     let db = state.db.lock().unwrap();
-    for (pid, _) in &peserta {
-        let baru = db
-            .execute(
-                "INSERT INTO kelompok_event(pengguna_id,event_id,koin) VALUES(?1,?2,?3)",
-                params![*pid, event_id, HADIAH_KELOMPOK],
-            )
-            .is_ok();
+    for (pid, tx) in &peserta {
+        let baru = match db.execute(
+            "INSERT INTO kelompok_event(pengguna_id,event_id,koin) VALUES(?1,?2,?3)",
+            params![*pid, event_id, HADIAH_KELOMPOK],
+        ) {
+            Ok(n) => n == 1,
+            Err(_) => {
+                // Gagal INSERT: hanya "sudah ada" yang berarti cooldown;
+                // galat nyata dilaporkan, tanpa klaim apa pun.
+                let ada: i64 = db
+                    .query_row(
+                        "SELECT COUNT(*) FROM kelompok_event
+                         WHERE pengguna_id=?1 AND event_id=?2",
+                        params![*pid, event_id],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(-1);
+                if ada != 1 {
+                    println!("kelompok: event gagal pid={pid} (bukan duplikat)");
+                    let _ = tx.send("N|galat|Pencatatan hadiah gagal. Coba lagi nanti.".to_owned());
+                    continue;
+                }
+                false
+            }
+        };
         if baru {
-            db.execute(
-                "UPDATE ringkasan_ekonomi SET koin=koin+?2,
-                 diperbarui_pada=CURRENT_TIMESTAMP WHERE pengguna_id=?1",
-                params![*pid, HADIAH_KELOMPOK],
-            )
-            .ok();
+            // UPSERT: baris ringkasan dibuat bila belum ada, supaya
+            // "+25" benar-benar masuk (bukan UPDATE yang senyap nol).
+            let ok_koin = db
+                .execute(
+                    "INSERT INTO ringkasan_ekonomi
+                         (pengguna_id,koin,nilai_usaha,misi_harian_selesai,diperbarui_pada)
+                     VALUES(?1,?2,0,0,CURRENT_TIMESTAMP)
+                     ON CONFLICT(pengguna_id) DO UPDATE SET
+                         koin=koin+?2, diperbarui_pada=CURRENT_TIMESTAMP",
+                    params![*pid, HADIAH_KELOMPOK],
+                )
+                .is_ok();
+            if !ok_koin {
+                // Kredit gagal → baris event ditarik supaya tidak
+                // mengunci klaim tanpa koin.
+                db.execute(
+                    "DELETE FROM kelompok_event WHERE pengguna_id=?1 AND event_id=?2",
+                    params![*pid, event_id],
+                )
+                .ok();
+                println!("kelompok: kredit gagal pid={pid}");
+                let _ = tx.send("N|galat|Hadiah gagal dicatat. Coba lagi nanti.".to_owned());
+                continue;
+            }
             notifikasi(
                 &db,
                 *pid,
@@ -1125,15 +1191,18 @@ fn kelompok_gabung(state: &AppState, id: i64) {
                     HADIAH_KELOMPOK
                 ),
             );
+            let _ = tx.send(format!(
+                "N|sukses|Kerja sama tim tercatat. +{} EW Coin masuk akunmu.",
+                HADIAH_KELOMPOK
+            ));
+        } else {
+            // Sudah menerima hadiah hari ini → cooldown yang jelas.
+            let _ = tx.send(
+                "N|cooldown|Hadiah kelompok hari ini sudah kamu terima \
+                 (maks 1× per hari). Tekan GABUNG lagi besok."
+                    .to_owned(),
+            );
         }
-    }
-    drop(db);
-
-    for (_, tx) in &peserta {
-        let _ = tx.send(format!(
-            "N|sukses|Kerja sama tim tercatat. +{} EW Coin masuk akunmu.",
-            HADIAH_KELOMPOK
-        ));
     }
 }
 
@@ -1190,5 +1259,184 @@ mod uji {
         assert!(kata_kasar("dasar ANJING lo"));
         assert!(kata_kasar("you fucker"));
         assert!(!kata_kasar("semangat belajar ya"));
+    }
+
+    /// Audit farming koin: hadiah kelompok maks 1×/hari/akun. Menekan
+    /// GABUNG berulang dalam cooldown TIDAK menambah koin, akun yang
+    /// sudah klaim hanya menerima `N|cooldown`, dan `N|sukses` hanya
+    /// sampai ke akun yang benar-benar dikreditkan.
+    #[test]
+    fn kelompok_harian_cooldown_tidak_menambah_koin() {
+        use std::path::PathBuf;
+        let config = crate::Konfigurasi::pengembangan();
+        let db = crate::buka_db_dengan_konfigurasi(std::path::Path::new(":memory:"), &config);
+        let state = AppState {
+            db: Arc::new(Mutex::new(db)),
+            static_dir: PathBuf::from("static"),
+            data_dir: std::env::temp_dir(),
+            config,
+            pembatas: Arc::new(Mutex::new(crate::PembatasLaju::default())),
+            metaverse: Hub::baru(),
+            tiket_ws: Arc::new(Mutex::new(HashMap::new())),
+        };
+        // Tiga akun uji + baris ringkasan (koin awal 0).
+        {
+            let conn = state.db.lock().unwrap();
+            for (id, nama) in [(71i64, "UjiA"), (72, "UjiB"), (73, "UjiC")] {
+                conn.execute(
+                    "INSERT INTO pengguna
+                     (id,nama,email,kata_sandi_hash,role,status,bio,kota,
+                      avatar_pakaian,avatar_aksesori,avatar_topi)
+                     VALUES(?1,?2,?3,'x','siswa','aktif','','',0,0,0)",
+                    params![id, nama, format!("{nama}@uji.id")],
+                )
+                .expect("insert pengguna uji");
+                conn.execute(
+                    "INSERT INTO ringkasan_ekonomi
+                     (pengguna_id,koin,nilai_usaha,misi_harian_selesai)
+                     VALUES(?1,0,0,0)",
+                    params![id],
+                )
+                .expect("insert ringkasan uji");
+            }
+        }
+        let koin = |id: i64| -> i64 {
+            state
+                .db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT koin FROM ringkasan_ekonomi WHERE pengguna_id=?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .unwrap_or(-1)
+        };
+        let jumlah_event = || -> i64 {
+            state
+                .db
+                .lock()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM kelompok_event", [], |r| r.get(0))
+                .unwrap()
+        };
+        // Dua pemain berdiri di Plaza Pusat (0,5), masing-masing dengan
+        // kanal pesan sendiri untuk memeriksa pesan per akun.
+        let mut penerima: Vec<tokio::sync::mpsc::UnboundedReceiver<String>> = Vec::new();
+        {
+            let mut hub = state.metaverse.lock().unwrap();
+            for (id, nama) in [(71i64, "UjiA"), (72, "UjiB")] {
+                let (tx, rx) = unbounded_channel();
+                penerima.push(rx);
+                hub.pemain.insert(
+                    id,
+                    PemainHub {
+                        nama: nama.to_owned(),
+                        role: "siswa".to_owned(),
+                        sesi: id as u64,
+                        distrik: 0,
+                        ruang: 0,
+                        x: 0.0,
+                        y: 0.0,
+                        z: 5.0,
+                        heading: 0.0,
+                        anim: 0,
+                        tx,
+                        gerak_terakhir: 0,
+                        chat_terakhir: VecDeque::new(),
+                        mute_sampai: 0,
+                        kelompok_tekan: 0,
+                        kotor: false,
+                        lepas: Arc::new(AtomicBool::new(false)),
+                    },
+                );
+            }
+        }
+        let (mut rx1, mut rx2) = (penerima.remove(0), penerima.remove(0));
+
+        // Tekan pertama oleh A: baru 1 pemain → menunggu (belum kredit).
+        kelompok_gabung(&state, 71);
+        let m = rx1.try_recv().expect("pesan utk A");
+        assert!(m.starts_with("N|menunggu"), "A menunggu teman: {m}");
+        assert_eq!(koin(71), 0, "belum ada kredit saat menunggu");
+
+        // B ikut menekan → DUA-DUANYA dikreditkan, `N|sukses` hanya
+        // ke yang benar-benar dikreditkan.
+        kelompok_gabung(&state, 72);
+        let m1 = rx1.try_recv().expect("pesan sukses utk A");
+        let m2 = rx2.try_recv().expect("pesan sukses utk B");
+        assert!(m1.starts_with("N|sukses"), "A dikreditkan: {m1}");
+        assert!(m2.starts_with("N|sukses"), "B dikreditkan: {m2}");
+        assert_eq!((koin(71), koin(72)), (25, 25), "kedua akun +25");
+        assert_eq!(jumlah_event(), 2, "satu baris per akun");
+
+        // WAJIB (audit): tekan GABUNG BERULANG dalam cooldown →
+        // koin TIDAK bertambah, yang datang hanya pesan cooldown.
+        kelompok_gabung(&state, 71);
+        kelompok_gabung(&state, 72);
+        kelompok_gabung(&state, 71);
+        for (label, rx) in [("A", &mut rx1), ("B", &mut rx2)] {
+            let mut lihat_sukses = false;
+            while let Ok(m) = rx.try_recv() {
+                assert!(
+                    m.starts_with("N|cooldown"),
+                    "{label} tidak boleh dapat sukses saat cooldown: {m}"
+                );
+                assert!(m.contains("1× per hari"), "pesan cooldown jelas: {m}");
+                lihat_sukses |= m.starts_with("N|sukses");
+            }
+            assert!(!lihat_sukses, "{label} tidak menerima sukses di cooldown");
+        }
+        assert_eq!(
+            (koin(71), koin(72)),
+            (25, 25),
+            "tekan berulang dalam cooldown TIDAK menambah koin"
+        );
+        assert_eq!(jumlah_event(), 2, "baris event tidak bertambah");
+
+        // Akun BARU yang menekan masih dikreditkan (sukses), sementara
+        // akun lama tetap cooldown — pesan sukses ≠ broadcast buta.
+        {
+            let mut hub = state.metaverse.lock().unwrap();
+            let (tx, rx) = unbounded_channel();
+            penerima.push(rx);
+            hub.pemain.insert(
+                73,
+                PemainHub {
+                    nama: "UjiC".to_owned(),
+                    role: "siswa".to_owned(),
+                    sesi: 73,
+                    distrik: 0,
+                    ruang: 0,
+                    x: 0.0,
+                    y: 0.0,
+                    z: 5.0,
+                    heading: 0.0,
+                    anim: 0,
+                    tx,
+                    gerak_terakhir: 0,
+                    chat_terakhir: VecDeque::new(),
+                    mute_sampai: 0,
+                    kelompok_tekan: 0,
+                    kotor: false,
+                    lepas: Arc::new(AtomicBool::new(false)),
+                },
+            );
+        }
+        let mut rx3 = penerima.remove(0);
+        kelompok_gabung(&state, 73);
+        let m3 = rx3.try_recv().expect("pesan utk C");
+        assert!(m3.starts_with("N|sukses"), "C yang belum klaim hari ini: {m3}");
+        assert_eq!(koin(73), 25, "C dikreditkan penuh");
+        // A & B yang sudah klaim tetap mendapat cooldown, bukan sukses.
+        for (label, rx) in [("A", &mut rx1), ("B", &mut rx2)] {
+            while let Ok(m) = rx.try_recv() {
+                assert!(
+                    !m.starts_with("N|sukses"),
+                    "{label} sudah klaim hari ini tidak boleh sukses lagi: {m}"
+                );
+            }
+        }
+        assert_eq!(jumlah_event(), 3, "hanya akun baru yang menambah baris");
     }
 }

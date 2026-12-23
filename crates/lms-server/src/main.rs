@@ -53,6 +53,9 @@ struct AppState {
     pembatas: Arc<Mutex<PembatasLaju>>,
     /// Hub dunia bersama multiplayer (WebSocket /ws).
     metaverse: Arc<Mutex<metaverse::Hub>>,
+    /// Tiket WS sekali pakai (POST /api/ws-tiket → /ws?tiket=).
+    /// Token sesi LMS TIDAK pernah berada di URL handshake.
+    tiket_ws: Arc<Mutex<HashMap<String, TiketWs>>>,
 }
 
 /// Konfigurasi dari variabel lingkungan. Rahasia (kata sandi admin awal)
@@ -2004,6 +2007,52 @@ fn pengguna_dari_token(state: &AppState, token: &str) -> Option<Pengguna> {
         kota,
         avatar,
     })
+}
+
+/// Umur tiket WS (detik): cukup untuk menukar sesi → membuka koneksi,
+/// terlalu pendek untuk disalin/dipakai ulang dari URL yang bocor.
+const TIKET_WS_TTL: i64 = 60;
+
+/// Tiket WebSocket sekali pakai: hasil tukar sesi login LMS di
+/// `POST /api/ws-tiket`, dipakai tepat sekali di `GET /ws?tiket=`.
+/// Token sesi utama TIDAK PERNAH masuk URL (audit: token di query WS).
+#[derive(Clone)]
+struct TiketWs {
+    pengguna: Pengguna,
+    kedaluwarsa_epoch: i64,
+}
+
+/// Terbitkan tiket baru untuk `pengguna`. Tiket lama milik pengguna yang
+/// sama dicabut (hanya tiket terbaru yang berlaku) dan yang lewat masa
+/// dibersihkan — peta tidak pernah tumbuh tanpa batas (≤ pengguna
+/// aktif). Mengembalikan `(tiket, kedaluwarsa_epoch)`.
+fn tiket_ws_baru(state: &AppState, pengguna: Pengguna) -> (String, i64) {
+    let sekarang = epoch_sekarang();
+    let tiket = uuid::Uuid::new_v4().to_string();
+    let kedaluwarsa = sekarang + TIKET_WS_TTL;
+    let mut peta = state.tiket_ws.lock().unwrap();
+    peta.retain(|_, t| t.kedaluwarsa_epoch > sekarang && t.pengguna.id != pengguna.id);
+    peta.insert(
+        tiket.clone(),
+        TiketWs {
+            pengguna,
+            kedaluwarsa_epoch: kedaluwarsa,
+        },
+    );
+    (tiket, kedaluwarsa)
+}
+
+/// Tukar tiket → pengguna. Sekali pakai: baris DIHAPUS saat ditukar,
+/// sehingga pemakaian kedua selalu gagal (dikonkurensikan satu mutex).
+/// Galat dibedakan agar pesan 401 jelas: "bekas" (sudah pernah
+/// dipakai/tidak dikenal) vs "kedaluwarsa" (lewat umur).
+fn tiket_ws_tukar(state: &AppState, tiket: &str) -> Result<Pengguna, &'static str> {
+    let mut peta = state.tiket_ws.lock().unwrap();
+    match peta.remove(tiket) {
+        None => Err("tiket bekas atau tidak dikenal"),
+        Some(t) if t.kedaluwarsa_epoch <= epoch_sekarang() => Err("tiket kedaluwarsa"),
+        Some(t) => Ok(t.pengguna),
+    }
 }
 
 fn pengguna_dari_cookie(state: &AppState, headers: &HeaderMap) -> Option<Pengguna> {
@@ -4162,6 +4211,61 @@ fn api_pengguna_balas(p: &Pengguna) -> ApiPenggunaBalas {
         email: p.email.clone(),
         avatar: p.avatar.parameter(),
     }
+}
+
+/// POST /api/ws-tiket — tukar sesi login (`Authorization: Bearer
+/// <token>`) untuk tiket WebSocket SEKALI PAKAI berumur pendek
+/// (`TIKET_WS_TTL` detik). Klien memakai tiket itu sekali di
+/// `GET /ws?tiket=…`; token sesi utama tidak pernah masuk URL.
+async fn api_ws_tiket(
+    State(state): State<AppState>,
+    ConnectInfo(alamat): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    #[derive(Serialize)]
+    struct TiketBalas {
+        ok: bool,
+        tiket: String,
+        kedaluwarsa: i64,
+    }
+    #[derive(Serialize)]
+    struct ApiGalat {
+        ok: bool,
+        pesan: String,
+    }
+    let galat = |status: StatusCode, pesan: &str| {
+        (
+            status,
+            Json(ApiGalat {
+                ok: false,
+                pesan: pesan.to_owned(),
+            }),
+        )
+            .into_response()
+    };
+    let ip = ip_klien(&state, &headers, alamat);
+    if !batas_lolos(&state, &[("ws-tiket", ip, 60, 60)]) {
+        return galat(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Terlalu banyak permintaan tiket WS. Tunggu sebentar.",
+        );
+    }
+    let Some(token) = token_bearer(&headers) else {
+        return galat(
+            StatusCode::UNAUTHORIZED,
+            "Tiket WS memerlukan Authorization: Bearer <token sesi>.",
+        );
+    };
+    let Some(pengguna) = pengguna_dari_token(&state, &token) else {
+        return galat(StatusCode::UNAUTHORIZED, "Sesi tidak valid atau kedaluwarsa.");
+    };
+    let (tiket, kedaluwarsa) = tiket_ws_baru(&state, pengguna);
+    Json(TiketBalas {
+        ok: true,
+        tiket,
+        kedaluwarsa,
+    })
+    .into_response()
 }
 
 /// POST /api/masuk — login JSON untuk APK/EXE/shell aplikasi.
@@ -8555,6 +8659,8 @@ fn buat_router(state: AppState) -> Router {
         // dasbor ringkas; preflight OPTIONS semua jalur /api/*.
         .route("/api/masuk", post(api_masuk))
         .route("/api/dasbor", get(api_dasbor))
+        // Tiket WS sekali pakai (audit: token tidak boleh di URL /ws).
+        .route("/api/ws-tiket", post(api_ws_tiket))
         .route("/api/{*sisa}", axum::routing::options(api_preflight))
         .route("/kelola", get(kelola_get))
         .route("/kelola/kursus/baru", get(kursus_baru_get))
@@ -8635,6 +8741,7 @@ async fn main() {
         config,
         pembatas: Arc::new(Mutex::new(PembatasLaju::default())),
         metaverse: metaverse::Hub::baru(),
+        tiket_ws: Arc::new(Mutex::new(HashMap::new())),
     };
     let app = buat_router(state.clone());
 
@@ -9137,6 +9244,7 @@ mod tests {
             config,
             pembatas: Arc::new(Mutex::new(PembatasLaju::default())),
             metaverse: metaverse::Hub::baru(),
+            tiket_ws: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -9191,6 +9299,52 @@ mod tests {
             )
             .unwrap();
         assert_eq!(sisa, 0);
+    }
+
+    #[test]
+    fn tiket_ws_sekali_pakai_bekas_dan_kedaluwarsa() {
+        let state = state_uji(Konfigurasi::pengembangan());
+        // Pengguna demo siswa id=3 dari seed pengembangan.
+        let token = buat_sesi(&state, 3);
+        let pengguna = pengguna_dari_token(&state, &token).expect("pengguna uji");
+        // Tiket berlaku pendek (bukan sesi tanpa batas).
+        let (t1, kedaluwarsa) = tiket_ws_baru(&state, pengguna.clone());
+        assert!(
+            kedaluwarsa > epoch_sekarang() && kedaluwarsa <= epoch_sekarang() + TIKET_WS_TTL,
+            "umur tiket harus dalam {TIKET_WS_TTL} detik"
+        );
+        // Sekali pakai: sukses tepat sekali…
+        let diterima = tiket_ws_tukar(&state, &t1).expect("tiket pertama berlaku");
+        assert_eq!(diterima.id, 3);
+        // …lalu BEKAS: pemakaian kedua selalu ditolak.
+        assert_eq!(
+            tiket_ws_tukar(&state, &t1).err(),
+            Some("tiket bekas atau tidak dikenal"),
+            "tiket bekas harus ditolak"
+        );
+        // KEDALUWARSA: tiket yang lewat masa ditolak meski belum dipakai.
+        let (t2, _) = tiket_ws_baru(&state, pengguna.clone());
+        state
+            .tiket_ws
+            .lock()
+            .unwrap()
+            .get_mut(&t2)
+            .expect("tiket tersimpan")
+            .kedaluwarsa_epoch = epoch_sekarang() - 1;
+        assert_eq!(
+            tiket_ws_tukar(&state, &t2).err(),
+            Some("tiket kedaluwarsa"),
+            "tiket kedaluwarsa harus ditolak"
+        );
+        // Terbitkan tiket baru → tiket lama milik akun sama dicabut.
+        let (t3, _) = tiket_ws_baru(&state, pengguna.clone());
+        let (t4, _) = tiket_ws_baru(&state, pengguna);
+        assert_eq!(
+            tiket_ws_tukar(&state, &t3).err(),
+            Some("tiket bekas atau tidak dikenal"),
+            "hanya tiket terbaru yang berlaku"
+        );
+        assert!(tiket_ws_tukar(&state, &t4).is_ok());
     }
 
     #[test]

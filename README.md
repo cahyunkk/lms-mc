@@ -64,9 +64,11 @@ dan petunjuk demo tidak tampil di halaman masuk.
 Pemain login memakai **akun LMS yang sama** lalu masuk kota virtual
 yang sama: avatar bergerak realtime, nama di atas avatar, chat
 global/distrik/bisik, emote, misi kelompok (+reward masuk akun
-masing-masing), posisi terakhir tersimpan di server, dan indikator
-online di dasbor. Transport = WebSocket `ws://<server>:3100/ws` dengan
-token LMS yang sama — tanpa akun/DB terpisah.
+masing-masing, maks 1×/hari/akun), posisi terakhir tersimpan di
+server, dan indikator online di dasbor. Transport = WebSocket
+`ws://<server>:3100/ws?tiket=…` — tiket WS sekali pakai berumur
+pendek ditukar dari sesi login LMS (`POST /api/ws-tiket`); **token
+LMS tidak pernah masuk URL**. Tanpa akun/DB terpisah.
 
 ```bash
 LMS_SEED_DEMO=1 ./target/debug/lms-server   # server + WS /ws
@@ -76,7 +78,10 @@ Cara uji dua akun, protokol, batas performa (20 pemain/ruang, 60
 global), dan daftar fitur yang belum ada: **[docs/METAVERSE.md](docs/METAVERSE.md)**.
 Uji otomatis: `cargo test -p lms-server --test beban_metaverse`
 (21 klien WebSocket nyata) + job CI `uji metaverse` (dua Chrome, dua
-akun, screenshot bukti di artefak `uji-metaverse`).
+akun, screenshot di artefak `uji-metaverse`) = **bukti
+server/website**; bukti metaverse di perangkat nyata (dua akun saling
+melihat avatar bergerak + chat dua arah) tetap checklist manual —
+lihat "Batas bukti (jujur)" di docs/METAVERSE.md.
 
 ## Avatar profil → game
 

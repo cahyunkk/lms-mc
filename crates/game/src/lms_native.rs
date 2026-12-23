@@ -161,6 +161,23 @@ fn kirim_http(
     parse_http(&String::from_utf8_lossy(&buf))
 }
 
+/// Ambil tiket WS sekali pakai (POST /api/ws-tiket) untuk handshake
+/// `/ws?tiket=`. Token sesi TIDAK pernah dikirim di URL — hanya lewat
+/// header Authorization pada permintaan tiket ini (audit: token di
+/// query WS).
+pub(crate) fn tiket_ws(server: &str, token: &str) -> Result<String, String> {
+    let tujuan = tujuan_dari(server)?;
+    let (status, balasan) = kirim_http(&tujuan, "POST", "/api/ws-tiket", token, None)?;
+    if status != 200 {
+        return Err(format!("tiket WS ditolak (HTTP {status})"));
+    }
+    let tiket = json_string(&balasan, "tiket").unwrap_or_default();
+    if tiket.is_empty() {
+        return Err("balasan tiket WS tidak berisi tiket".to_owned());
+    }
+    Ok(tiket)
+}
+
 // ---------- pembantu JSON (respon serde_json ringkas, tanpa crate) ----------
 
 pub fn json_escape(s: &str) -> String {
