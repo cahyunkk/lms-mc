@@ -3895,8 +3895,7 @@ fn tombol_ditekan(rect: Rect) -> bool {
         return true;
     }
     touches().iter().any(|t| {
-        rect.contains(t.position)
-            && !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)
+        rect.contains(t.position) && !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)
     })
 }
 
@@ -5376,14 +5375,13 @@ async fn main() {
                         metaverse.chat_kotak = String::from_utf8_lossy(&buf).into_owned();
                     }
                     // Label saluran HTML selalu sinkron dengan state Rust.
-                    let label_salu = if metaverse.chat_salu == 2
-                        && !metaverse.chat_target.is_empty()
-                    {
-                        let nama: String = metaverse.chat_target.chars().take(12).collect();
-                        format!("[bisik: {nama}]")
-                    } else {
-                        format!("[{}]", metaverse.nama_salu())
-                    };
+                    let label_salu =
+                        if metaverse.chat_salu == 2 && !metaverse.chat_target.is_empty() {
+                            let nama: String = metaverse.chat_target.chars().take(12).collect();
+                            format!("[bisik: {nama}]")
+                        } else {
+                            format!("[{}]", metaverse.nama_salu())
+                        };
                     // SAFETY: JS menulis label ke tombol HTML.
                     unsafe {
                         ew_chat_saluan(label_salu.as_ptr() as i32, label_salu.len() as i32);
@@ -7031,89 +7029,89 @@ async fn main() {
         // Chat TIDAK mengunci joystick/kamera: sentuh memakai flag ini
         // (tanpa chat). Keyboard/gamepad/mouse memakai panel_terbuka_apa_pun
         // agar mengetik di kanvas desktop tidak menggerakkan karakter.
-        let sentuh_terkunci = panel_terbuka
-            || panel_avatar
-            || panel_peta
-            || panel_menu
-            || panel_bantuan;
+        let sentuh_terkunci =
+            panel_terbuka || panel_avatar || panel_peta || panel_menu || panel_bantuan;
         let posisi_mouse = vec2(mx, my);
         if !sentuh_terkunci {
             if !panel_terbuka_apa_pun {
-            if is_key_down(KeyCode::Q) {
-                sudut_target -= 1.9 * dt;
-            }
-            if is_key_down(KeyCode::E) {
-                sudut_target += 1.9 * dt;
-            }
-            // Zoom halus: roda menggeser target, jarak mengejar.
-            let roda = mouse_wheel().1;
-            if roda != 0.0 && !orang_pertama {
-                jarak_kamera_target = (jarak_kamera_target - roda.signum() * 0.7).clamp(2.0, 8.0);
-            }
-            // Stick kanan gamepad: kamera analog.
-            let pad_kam = kurva_analog(pad_kanan);
-            if pad_kam.length_squared() > 0.0 {
-                sudut_target -= pad_kam.x * 2.6 * dt;
-                pitch_target = (pitch_target + pad_kam.y * 1.9 * dt * tanda_y).clamp(-0.85, 1.30);
-            }
-            let di_tombol = posisi_mouse.distance(joystick_pusat) < joystick_jari + 34.0
-                || interaksi.contains(posisi_mouse)
-                || tombol_usaha.contains(posisi_mouse)
-                || tombol_avatar.contains(posisi_mouse)
-                || tombol_suara.contains(posisi_mouse)
-                || tombol_kualitas.contains(posisi_mouse)
-                || tombol_menu.contains(posisi_mouse)
-                || tombol_peta.contains(posisi_mouse)
-                || tombol_jarak.contains(posisi_mouse)
-                || tombol_lompat.contains(posisi_mouse);
-            if pointer_terkunci {
-                // Mouse look terkunci: delta mentah, tanpa tahan tombol.
-                #[cfg(target_arch = "wasm32")]
-                let delta = pointer_delta_web();
-                #[cfg(not(target_arch = "wasm32"))]
-                let delta = {
-                    let d = mouse_sebelum
-                        .map(|s| posisi_mouse - s)
-                        .unwrap_or(Vec2::ZERO);
-                    mouse_sebelum = Some(posisi_mouse);
-                    d
-                };
-                sudut_target -= delta.x * sens_mouse;
-                pitch_target = (pitch_target + delta.y * sens_mouse * tanda_y).clamp(-0.85, 1.30);
-            } else if kontrol.kunci_mouse
-                && daftar_sentuh.is_empty()
-                && is_mouse_button_pressed(MouseButton::Left)
-                && !di_tombol
-            {
-                // Klik dunia: kunci mouse. Bila browser menolak, drag
-                // di bawah tetap bekerja (status tidak pernah terkunci).
-                pointer_minta();
-                #[cfg(not(target_arch = "wasm32"))]
+                if is_key_down(KeyCode::Q) {
+                    sudut_target -= 1.9 * dt;
+                }
+                if is_key_down(KeyCode::E) {
+                    sudut_target += 1.9 * dt;
+                }
+                // Zoom halus: roda menggeser target, jarak mengejar.
+                let roda = mouse_wheel().1;
+                if roda != 0.0 && !orang_pertama {
+                    jarak_kamera_target =
+                        (jarak_kamera_target - roda.signum() * 0.7).clamp(2.0, 8.0);
+                }
+                // Stick kanan gamepad: kamera analog.
+                let pad_kam = kurva_analog(pad_kanan);
+                if pad_kam.length_squared() > 0.0 {
+                    sudut_target -= pad_kam.x * 2.6 * dt;
+                    pitch_target =
+                        (pitch_target + pad_kam.y * 1.9 * dt * tanda_y).clamp(-0.85, 1.30);
+                }
+                let di_tombol = posisi_mouse.distance(joystick_pusat) < joystick_jari + 34.0
+                    || interaksi.contains(posisi_mouse)
+                    || tombol_usaha.contains(posisi_mouse)
+                    || tombol_avatar.contains(posisi_mouse)
+                    || tombol_suara.contains(posisi_mouse)
+                    || tombol_kualitas.contains(posisi_mouse)
+                    || tombol_menu.contains(posisi_mouse)
+                    || tombol_peta.contains(posisi_mouse)
+                    || tombol_jarak.contains(posisi_mouse)
+                    || tombol_lompat.contains(posisi_mouse);
+                if pointer_terkunci {
+                    // Mouse look terkunci: delta mentah, tanpa tahan tombol.
+                    #[cfg(target_arch = "wasm32")]
+                    let delta = pointer_delta_web();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let delta = {
+                        let d = mouse_sebelum
+                            .map(|s| posisi_mouse - s)
+                            .unwrap_or(Vec2::ZERO);
+                        mouse_sebelum = Some(posisi_mouse);
+                        d
+                    };
+                    sudut_target -= delta.x * sens_mouse;
+                    pitch_target =
+                        (pitch_target + delta.y * sens_mouse * tanda_y).clamp(-0.85, 1.30);
+                } else if kontrol.kunci_mouse
+                    && daftar_sentuh.is_empty()
+                    && is_mouse_button_pressed(MouseButton::Left)
+                    && !di_tombol
                 {
-                    pointer_terkunci = true;
-                    mouse_sebelum = Some(posisi_mouse);
-                }
-                pesan = "Mouse look aktif: gerakkan mouse, klik = interaksi, Esc lepas, P menu."
-                    .to_owned();
-                pesan_sisa = 3.0;
-            } else {
-                // Drag look (kanan selalu; kiri bila kunci mati/ditolak).
-                let menekan_mouse = (is_mouse_button_down(MouseButton::Right)
-                    || (!kontrol.kunci_mouse && is_mouse_button_down(MouseButton::Left)))
-                    && daftar_sentuh.is_empty();
-                if menekan_mouse && !di_tombol {
-                    if let Some(sebelum) = mouse_sebelum {
-                        let delta = posisi_mouse - sebelum;
-                        sudut_target -= delta.x * sens_mouse;
-                        pitch_target =
-                            (pitch_target + delta.y * sens_mouse * tanda_y).clamp(-0.85, 1.30);
+                    // Klik dunia: kunci mouse. Bila browser menolak, drag
+                    // di bawah tetap bekerja (status tidak pernah terkunci).
+                    pointer_minta();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        pointer_terkunci = true;
+                        mouse_sebelum = Some(posisi_mouse);
                     }
-                    mouse_sebelum = Some(posisi_mouse);
+                    pesan =
+                        "Mouse look aktif: gerakkan mouse, klik = interaksi, Esc lepas, P menu."
+                            .to_owned();
+                    pesan_sisa = 3.0;
                 } else {
-                    mouse_sebelum = None;
+                    // Drag look (kanan selalu; kiri bila kunci mati/ditolak).
+                    let menekan_mouse = (is_mouse_button_down(MouseButton::Right)
+                        || (!kontrol.kunci_mouse && is_mouse_button_down(MouseButton::Left)))
+                        && daftar_sentuh.is_empty();
+                    if menekan_mouse && !di_tombol {
+                        if let Some(sebelum) = mouse_sebelum {
+                            let delta = posisi_mouse - sebelum;
+                            sudut_target -= delta.x * sens_mouse;
+                            pitch_target =
+                                (pitch_target + delta.y * sens_mouse * tanda_y).clamp(-0.85, 1.30);
+                        }
+                        mouse_sebelum = Some(posisi_mouse);
+                    } else {
+                        mouse_sebelum = None;
+                    }
                 }
-            }
-
             }
             // Multi-touch: joystick mengambang di sisi pilihan, kamera
             // di sisi lawan; tombol aksi menerima sentuhan tersendiri.
@@ -8139,9 +8137,8 @@ async fn main() {
                 .map(|(i, p)| (i, pemain.distance(p.posisi)))
                 .filter(|(_, d)| *d <= jarak_render.radius() + 8.0)
                 .collect();
-            jarak_pejalan.sort_by(|a, b| {
-                a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
-            });
+            jarak_pejalan
+                .sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
             jarak_pejalan.truncate(batas_npc);
             for (i, _) in jarak_pejalan {
                 let p = &pejalan[i];
@@ -8185,9 +8182,8 @@ async fn main() {
                     }
                     remote_jarak.push((id, pos, d, heading));
                 }
-                remote_jarak.sort_by(|a, b| {
-                    a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal)
-                });
+                remote_jarak
+                    .sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
                 remote_jarak.truncate(batas_npc);
                 for (id, pos, _, heading) in remote_jarak {
                     let Some(p) = metaverse.pemain.get(&id) else {
@@ -8258,7 +8254,13 @@ async fn main() {
             let teks = format!("FPS {:.0} • {}", fps_tampil, kualitas.label());
             let uk = measure_text(&teks, None, 16, 1.0);
             let x = (lebar - uk.width - 18.0).max(8.0);
-            draw_rectangle(x - 6.0, 8.0, uk.width + 12.0, 24.0, Color::new(0.0, 0.0, 0.0, 0.6));
+            draw_rectangle(
+                x - 6.0,
+                8.0,
+                uk.width + 12.0,
+                24.0,
+                Color::new(0.0, 0.0, 0.0, 0.6),
+            );
             draw_text(&teks, x, 25.0, 16.0, Color::new(0.7, 1.0, 0.7, 1.0));
         }
         // Dunia bersama: nama di atas avatar (proyeksi kamera3D) +
@@ -9632,7 +9634,11 @@ async fn main() {
                     format!(
                         "KUALITAS: {} {}",
                         kualitas.label(),
-                        if kualitas_otomatis { "(OTOMATIS)" } else { "(MANUAL)" }
+                        if kualitas_otomatis {
+                            "(OTOMATIS)"
+                        } else {
+                            "(MANUAL)"
+                        }
                     ),
                     if bisu {
                         "SUARA: MATI".to_owned()
@@ -9941,12 +9947,12 @@ mod uji {
     #[test]
     fn layout_menu_layar_penuh_tombol_min_44_tanpa_tumpang_tindih() {
         let ukuran = [
-            (800.0_f32, 360.0_f32),   // HP landscape SM-A155F (CSS px)
-            (360.0, 640.0),           // HP portrait
-            (390.0, 844.0),           // HP portrait lebar
-            (2048.0, 945.0),          // desktop DPR tinggi (CSS px)
-            (1280.0, 720.0),          // PC 1366×768
-            (640.0, 360.0),           // HP landscape sempit
+            (800.0_f32, 360.0_f32), // HP landscape SM-A155F (CSS px)
+            (360.0, 640.0),         // HP portrait
+            (390.0, 844.0),         // HP portrait lebar
+            (2048.0, 945.0),        // desktop DPR tinggi (CSS px)
+            (1280.0, 720.0),        // PC 1366×768
+            (640.0, 360.0),         // HP landscape sempit
         ];
         for (w, h) in ukuran {
             let l = layout_menu(w, h);
@@ -9959,16 +9965,20 @@ mod uji {
             for (i, t) in l.tombol.iter().enumerate() {
                 assert!(t.h >= 44.0, "tombol {i} tingginya {} < 44 di {w}x{h}", t.h);
                 assert!(t.w >= 80.0, "tombol {i} terlalu kurus di {w}x{h}: {}", t.w);
-                assert!(t.x >= 0.0 && t.x + t.w <= w + 0.01, "tombol {i} meluber X di {w}x{h}");
-                assert!(t.y >= 0.0 && t.y + t.h <= h + 0.01, "tombol {i} meluber Y di {w}x{h}");
+                assert!(
+                    t.x >= 0.0 && t.x + t.w <= w + 0.01,
+                    "tombol {i} meluber X di {w}x{h}"
+                );
+                assert!(
+                    t.y >= 0.0 && t.y + t.h <= h + 0.01,
+                    "tombol {i} meluber Y di {w}x{h}"
+                );
             }
             for i in 0..l.tombol.len() {
                 for j in (i + 1)..l.tombol.len() {
                     let (a, b) = (l.tombol[i], l.tombol[j]);
-                    let tumpuk = a.x < b.x + b.w
-                        && b.x < a.x + a.w
-                        && a.y < b.y + b.h
-                        && b.y < a.y + a.h;
+                    let tumpuk =
+                        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
                     assert!(!tumpuk, "tombol {i} & {j} tumpang tindih di {w}x{h}");
                 }
             }

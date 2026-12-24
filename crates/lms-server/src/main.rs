@@ -2183,7 +2183,11 @@ fn tautan_nav(href: &str, label: &str, aktif: &str, kunci: &str) -> Markup {
 }
 
 fn layout(judul: &str, pengguna: Option<&Pengguna>, isi: Markup, aktif: &str) -> Html<String> {
-    let kelas_body = if aktif == "praktik" { "halaman-game" } else { "" };
+    let kelas_body = if aktif == "praktik" {
+        "halaman-game"
+    } else {
+        ""
+    };
     let halaman = html! {
         (DOCTYPE)
         html lang="id" {

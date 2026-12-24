@@ -1228,11 +1228,7 @@ pub fn rect_hud_chat(lebar: f32, tinggi: f32, mode_sentuh: bool) -> HudChat {
     } else {
         1.0
     };
-    let h_tombol = if mode_sentuh {
-        SENTUH_MIN_CHAT
-    } else {
-        40.0
-    };
+    let h_tombol = if mode_sentuh { SENTUH_MIN_CHAT } else { 40.0 };
     // Tombol CHAT saat tertutup: kiri bawah, di atas zona joystick
     // (joystick di tinggi-68 jari ~48, atasnya ~tinggi-116).
     let tombol = Rect::new(
@@ -1364,8 +1360,7 @@ fn tombol_ditekan(rect: Rect) -> bool {
         return true;
     }
     touches().iter().any(|t| {
-        rect.contains(t.position)
-            && !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)
+        rect.contains(t.position) && !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)
     })
 }
 
@@ -1608,14 +1603,7 @@ pub fn gambar_metaverse(
                 Color::new(0.12, 0.18, 0.14, 1.0)
             },
         );
-        draw_rectangle_lines(
-            r.x,
-            r.y,
-            r.w,
-            r.h,
-            1.0,
-            Color::new(0.30, 0.45, 0.30, 1.0),
-        );
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 1.0, Color::new(0.30, 0.45, 0.30, 1.0));
         let label = potong(FRASA[i], 16);
         draw_text(
             &label,
@@ -2001,18 +1989,15 @@ mod uji {
     #[test]
     fn chat_tombol_sentuh_min_44px_dan_tidak_tumpang_tindih() {
         // Samsung landscape 800x360 + portrait 360x640 + desktop.
-        for (lebar, tinggi, sentuh) in
-            [(800.0, 360.0, true), (360.0, 640.0, true), (1280.0, 720.0, false)]
-        {
+        for (lebar, tinggi, sentuh) in [
+            (800.0, 360.0, true),
+            (360.0, 640.0, true),
+            (1280.0, 720.0, false),
+        ] {
             let hud = rect_hud_chat(lebar, tinggi, sentuh);
             if sentuh {
                 for r in [
-                    hud.tombol,
-                    hud.saluan,
-                    hud.tutup,
-                    hud.kotak,
-                    hud.kirim,
-                    hud.gabung,
+                    hud.tombol, hud.saluan, hud.tutup, hud.kotak, hud.kirim, hud.gabung,
                 ] {
                     assert!(
                         r.h >= SENTUH_MIN_CHAT - 0.01,
