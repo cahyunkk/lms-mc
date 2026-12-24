@@ -7041,6 +7041,7 @@ async fn main() {
             || panel_peta
             || panel_menu
             || panel_bantuan;
+        let posisi_mouse = vec2(mx, my);
         if !sentuh_terkunci {
             if !panel_terbuka_apa_pun {
             if is_key_down(KeyCode::Q) {
@@ -7060,7 +7061,6 @@ async fn main() {
                 sudut_target -= pad_kam.x * 2.6 * dt;
                 pitch_target = (pitch_target + pad_kam.y * 1.9 * dt * tanda_y).clamp(-0.85, 1.30);
             }
-            let posisi_mouse = vec2(mx, my);
             let di_tombol = posisi_mouse.distance(joystick_pusat) < joystick_jari + 34.0
                 || interaksi.contains(posisi_mouse)
                 || tombol_usaha.contains(posisi_mouse)
