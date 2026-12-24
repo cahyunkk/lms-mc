@@ -85,7 +85,7 @@ mod skin_lokal;
 mod voxel;
 
 use macroquad::prelude::*;
-#[cfg(not(target_arch = "wasm32"))]
+// Dipakai ANTRE_SUARA (native) dan VOLUME_SUARA (wasm + native).
 use std::sync::atomic::AtomicI32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use voxel::VoxelWorld;
