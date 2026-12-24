@@ -14,16 +14,43 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #ew-coba-lagi{display:none;background:#3f6b1c;color:#fff;border:3px solid #7bc043;padding:12px 22px;font-size:17px;font-weight:700;cursor:pointer}
 #ew-status{position:fixed;left:8px;bottom:8px;z-index:5;background:rgba(10,6,20,.82);color:#fff;border:1px solid #5d9b2f;padding:4px 7px;font-size:11px;line-height:1.3;max-width:min(62vw,340px);pointer-events:none}
 @media (max-height:480px){#ew-status{font-size:10px;max-width:46vw;padding:3px 6px}}
+/* Bilah chat HTML (keyboard virtual HP): mengambang di atas game,
+   tidak menutupi tombol kirim/kolom pesan saat keyboard HP muncul.
+   viewport-fit=cover + env(safe-area-inset-bottom) agar tidak
+   tertutup bilah navigasi Android. */
+#ew-chat{position:fixed;left:0;right:0;bottom:var(--ew-kbd,0px);z-index:6;display:none;
+  box-sizing:border-box;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+  background:rgba(12,8,22,.92);border-top:2px solid #5d9b2f;
+  flex-wrap:wrap;gap:6px;align-items:center;font-family:system-ui,sans-serif}
+#ew-chat.aktif{display:flex}
+#ew-chat-saluan{background:#2a1d44;color:#cbb6ff;border:2px solid #8a6fd6;
+  border-radius:8px;padding:10px 12px;min-width:96px;min-height:44px;font-size:15px;font-weight:700}
+#ew-chat-input{flex:1 1 140px;min-width:120px;min-height:44px;box-sizing:border-box;
+  background:#1d1430;color:#fff;border:2px solid #5d9b2f;border-radius:8px;
+  padding:10px 12px;font-size:16px;outline:none}
+#ew-chat-input::placeholder{color:#9b8fc0}
+#ew-chat-kirim{background:#3f6b1c;color:#fff;border:2px solid #7bc043;
+  border-radius:8px;padding:10px 18px;min-height:44px;font-size:16px;font-weight:700}
+#ew-chat-kirim:disabled{background:#3a3a3a;color:#8f8f8f;border-color:#5a5a5a;cursor:not-allowed}
+#ew-chat-tutup{background:#5a2230;color:#fff;border:2px solid #c0566b;
+  border-radius:8px;padding:10px 14px;min-height:44px;font-size:16px;font-weight:700}
 </style>
 </head>
 <body>
 <div id="ew-overlay" role="status" aria-live="polite"><div class="kotak">
 <h1>ENTREPRENEUR WORLD</h1>
-<p id="ew-overlay-teks">Memuat kota Samarinda, NPC, dan misi...<br>Tanpa akun Minecraft. Cukup akun LMS / mode demo lokal.</p>
+<p id="ew-overlay-teks">Memuat kota Samarinda, NPC, dan misi...<br>Satu akun LMS untuk website, APK, dan EXE — progres tersinkron ke server LMS.</p>
 <button id="ew-coba-lagi" type="button">COBA LAGI</button>
 </div></div>
 <div id="ew-status">Klik/ketuk game dulu agar keyboard aktif.</div>
 <canvas id="glcanvas" tabindex="1" aria-label="Dunia 3D Entrepreneur World. Gunakan WASD atau tombol sentuh untuk bergerak, Space atau tombol LOMPAT untuk melompat, drag atau Q/E untuk kamera, C untuk orang pertama/ketiga, F atau tombol INTERAKSI untuk menyelesaikan misi dan masuk ruangan, B untuk panel usaha, V untuk avatar dan skin karakter, N untuk peta besar dan fast travel, K untuk kualitas grafis, M untuk suara."></canvas>
+<div id="ew-chat" role="group" aria-label="Chat dunia bersama">
+  <button id="ew-chat-saluan" type="button" aria-label="Ganti saluran chat">GLOBAL</button>
+  <input id="ew-chat-input" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" autocorrect="off"
+    maxlength="160" placeholder="Ketik pesan… (Enter kirim, Tab saluran)">
+  <button id="ew-chat-kirim" type="button">KIRIM</button>
+  <button id="ew-chat-tutup" type="button" aria-label="Tutup chat">TUTUP</button>
+</div>
 <script src="mq_js_bundle.js"></script>
 <script>
 // Kontrak integrasi: /game/index.html?misi=<slug>&avatar=<warna>-<aksesori>-<topi>
@@ -226,29 +253,62 @@ function ewMuatMisi() {
   try { window.localStorage.setItem(EW_KUNCI_MISI, JSON.stringify(hasil)); } catch (e) {}
   return hasil;
 }
+// --- Basis API + token lintas-perangkat (website, APK, EXE) ---
+// ?api=<url> menunjuk basis server LMS bila halaman ini TIDAK berada
+// di origin server (shell APK memakai proxy aset; harness uji memakai
+// basis absolut). Tanpa param: same-origin seperti biasa.
+var EW_API_BASE = (function () {
+  var api = EW_PARAMS.get("api");
+  return typeof api === "string" && /^https?:\/\//.test(api)
+    ? api.replace(/\/+$/, "") : "";
+})();
+// Token sesi dari shell aplikasi — SATU akun dengan website (tabel
+// sesi yang sama di server). Disimpan per namespace pengguna; website
+// tanpa shell cukup memakai cookie.
+function ewToken() {
+  try {
+    var t = window.localStorage.getItem(ewKunci("ew-token"));
+    return t && /^[A-Za-z0-9-]{8,80}$/.test(t) ? t : null;
+  } catch (e) { return null; }
+}
+function ewB64(teks) {
+  return btoa(unescape(encodeURIComponent(teks)));
+}
+// Mode proxy APK: body POST dipindah ke header X-EW-Body karena
+// shouldInterceptRequest WebView hanya bisa membaca header, bukan body.
+function ewProxyAplikasi() {
+  return window.location.hostname === "appassets.androidplatform.net";
+}
+function ewApiFetch(path, obj, signal) {
+  var url = EW_API_BASE + path;
+  var headers = {"Content-Type": "application/json", "X-EW-Event": "1"};
+  var token = ewToken();
+  if (token) { headers["Authorization"] = "Bearer " + token; }
+  var opt = {method: "POST", headers: headers, credentials: "same-origin"};
+  if (signal) { opt.signal = signal; }
+  if (ewProxyAplikasi()) {
+    headers["X-EW-Body"] = ewB64(JSON.stringify(obj));
+  } else {
+    opt.body = JSON.stringify(obj);
+  }
+  return fetch(url, opt);
+}
 function ewAntre() { return ewBacaArray(EW_KUNCI_ANTRE) || []; }
 function ewSimpanAntre(antre) {
   try { window.localStorage.setItem(EW_KUNCI_ANTRE, JSON.stringify(antre.slice(-20))); } catch (e) {}
 }
 var ewSedangKirim = false;
+// Antrean offline sementara: disimpan di perangkat, dikirim ulang
+// saat online/timeout — berlaku untuk website, APK, dan EXE (shell).
 function ewKirimAntre() {
   if (ewSedangKirim) { return; }
   var antre = ewAntre();
   if (!antre.length) { return; }
-  if (window.location.hostname === "appassets.androidplatform.net") {
-    // APK demo lokal: tidak ada server LMS di host virtual asset.
-    ewStatus("Mode demo lokal APK: progres tersimpan di HP ini.");
-    return;
-  }
   ewSedangKirim = true;
   var item = antre[0];
   ewStatus("Menyinkronkan misi ke LMS...");
-  fetch("/api/progres-game", {
-    method: "POST",
-    headers: {"Content-Type": "application/json", "X-EW-Event": "1"},
-    credentials: "same-origin",
-    body: JSON.stringify({misi: item.misi, event_id: item.event_id})
-  }).then(function(res) {
+  ewApiFetch("/api/progres-game", {misi: item.misi, event_id: item.event_id})
+    .then(function(res) {
     return res.text().then(function(teks) {
       var isi = teks;
       try { isi = JSON.parse(teks); } catch (e) {}
@@ -312,15 +372,22 @@ function ewMulaiMusik() {
   var skala = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25]; // pentatonik C
   ewAudio.timerMusik = window.setInterval(function() {
     if (ewAudio.bisu || !ewAudio.ctx || ewAudio.ctx.state !== "running") { return; }
+    var vol = typeof ewAudio.volume === "number" ? ewAudio.volume : 0.8;
+    if (vol <= 0) { return; }
     // Pola deterministik lembut, bukan acak murni.
     var indeks = [0, 2, 4, 3, 5, 4, 2, 1][ewAudio.langkah % 8];
     ewAudio.langkah += 1;
-    ewNada(skala[indeks], 0, 1.6, 0.035, "triangle");
-    if (ewAudio.langkah % 4 === 0) { ewNada(130.81, 0, 2.0, 0.025, "sine"); }
+    ewNada(skala[indeks], 0, 1.6, 0.035 * vol, "triangle");
+    if (ewAudio.langkah % 4 === 0) { ewNada(130.81, 0, 2.0, 0.025 * vol, "sine"); }
   }, 2200);
 }
-function ewSuara(jenis, bisu) {
+// jenis: 0=klik 1=sukses 2=koin 3=gagal 4=pintu 99=atur mute saja.
+// volume: 0-100 dari pengaturan; disimpan ke ewAudio.volume dipakai musik.
+function ewSuara(jenis, bisu, volume) {
   ewAudio.bisu = !!bisu;
+  ewAudio.volume = (typeof volume === "number" && isFinite(volume))
+    ? Math.max(0, Math.min(100, volume)) / 100 : 0.8;
+  var vol = ewAudio.volume;
   if (ewAudio.bisu) {
     if (ewAudio.timerMusik) {
       window.clearInterval(ewAudio.timerMusik);
@@ -328,22 +395,127 @@ function ewSuara(jenis, bisu) {
     }
     return;
   }
+  if (vol <= 0) { return; }
   if (!ewPastikanAudio()) { return; }
   ewMulaiMusik();
-  // jenis: 0=klik 1=sukses 2=koin 3=gagal 4=pintu 99=atur mute saja
-  if (jenis === 0) { ewNada(660, 0, 0.12, 0.08, "square"); }
+  var v = function(g) { return Math.max(0.001, g * vol); };
+  if (jenis === 0) { ewNada(660, 0, 0.09, v(0.06), "square"); }
   else if (jenis === 1) {
-    ewNada(523.25, 0, 0.18, 0.10, "triangle");
-    ewNada(659.25, 0.12, 0.18, 0.10, "triangle");
-    ewNada(783.99, 0.24, 0.30, 0.12, "triangle");
+    ewNada(523.25, 0, 0.18, v(0.10), "triangle");
+    ewNada(659.25, 0.12, 0.18, v(0.10), "triangle");
+    ewNada(783.99, 0.24, 0.30, v(0.12), "triangle");
   } else if (jenis === 2) {
-    ewNada(987.77, 0, 0.10, 0.09, "sine");
-    ewNada(1318.5, 0.07, 0.16, 0.09, "sine");
-  } else if (jenis === 3) { ewNada(196, 0, 0.25, 0.09, "sawtooth"); }
+    ewNada(987.77, 0, 0.10, v(0.09), "sine");
+    ewNada(1318.5, 0.07, 0.16, v(0.09), "sine");
+  } else if (jenis === 3) { ewNada(196, 0, 0.25, v(0.09), "sawtooth"); }
   else if (jenis === 4) {
-    ewNada(392, 0, 0.16, 0.08, "triangle");
-    ewNada(587.33, 0.10, 0.22, 0.08, "triangle");
+    ewNada(392, 0, 0.16, v(0.08), "triangle");
+    ewNada(587.33, 0.10, 0.22, v(0.08), "triangle");
   }
+}
+
+// --- Bilah chat HTML HP (keyboard virtual) ---
+// Di HP, input canvas tidak memicu keyboard virtual; bilah HTML ini
+// menampilkan <input> asli + tombol SALURAN/KIRIM/TUTUP (target sentuh
+// >= 44 px). Bilah mengambang di atas game dan ikut naik saat keyboard
+// HP muncul (visualViewport) sehingga kolom pesan & tombol kirim tidak
+// tertutup. Rust membaca nilai <input> tiap frame; input canvas tidak
+// menerima karakter ganda karena fokus ada di bilah.
+var ewChat = {el: null, input: null, saluan: null, kirim: null, tutup: null,
+  kirimFlag: 0, saluFlag: 0, tutupFlag: 0, aktif: false};
+function ewChatEl() {
+  if (ewChat.el) { return ewChat.el; }
+  ewChat.el = document.getElementById("ew-chat");
+  if (!ewChat.el) { return null; }
+  ewChat.input = document.getElementById("ew-chat-input");
+  ewChat.saluan = document.getElementById("ew-chat-saluan");
+  ewChat.kirim = document.getElementById("ew-chat-kirim");
+  ewChat.tutup = document.getElementById("ew-chat-tutup");
+  if (ewChat.saluan) {
+    ewChat.saluan.addEventListener("click", function() {
+      ewChat.saluFlag = 1;
+      try { ewChat.saluan.blur(); } catch (e) {}
+    });
+  }
+  if (ewChat.kirim) {
+    ewChat.kirim.addEventListener("click", function() {
+      ewChat.kirimFlag = 1;
+      try { ewChat.kirim.blur(); } catch (e) {}
+    });
+  }
+  if (ewChat.tutup) {
+    ewChat.tutup.addEventListener("click", function() {
+      ewChat.tutupFlag = 1;
+      try { ewChat.tutup.blur(); } catch (e) {}
+    });
+  }
+  if (ewChat.input) {
+    ewChat.input.addEventListener("keydown", function(e) {
+      if (e.key === "Enter") { e.preventDefault(); ewChat.kirimFlag = 1; }
+      else if (e.key === "Tab") { e.preventDefault(); ewChat.saluFlag = 1; }
+      else if (e.key === "Escape") { e.preventDefault(); ewChat.tutupFlag = 1; }
+    });
+    // Keyboard HP muncul/hilang: naikkan bilah setinggi keyboard agar
+    // kolom pesan & KIRIM tetap terlihat di atasnya.
+    var perbaruiKbd = function() {
+      var kbd = 0;
+      try {
+        if (window.visualViewport) {
+          kbd = Math.max(0, window.innerHeight - window.visualViewport.height
+            - window.visualViewport.offsetTop);
+        }
+      } catch (e) { kbd = 0; }
+      document.documentElement.style.setProperty("--ew-kbd", Math.round(kbd) + "px");
+    };
+    window.addEventListener("resize", perbaruiKbd);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", perbaruiKbd);
+      window.visualViewport.addEventListener("scroll", perbaruiKbd);
+    }
+    perbaruiKbd();
+  }
+  return ewChat.el;
+}
+function ewChatAktif(aktif) {
+  var el = ewChatEl();
+  if (!el) { return; }
+  var on = !!aktif;
+  if (on === ewChat.aktif) { return; }
+  ewChat.aktif = on;
+  el.classList.toggle("aktif", on);
+  if (on) {
+    window.setTimeout(function() {
+      try { if (ewChat.input) { ewChat.input.focus(); } } catch (e) {}
+    }, 40);
+  } else {
+    try { if (ewChat.input) { ewChat.input.blur(); } } catch (e) {}
+  }
+}
+function ewChatPanjang() {
+  var el = ewChatEl();
+  if (!el || !ewChat.input) { return -1; }
+  try { return new TextEncoder().encode(ewChat.input.value || "").length; }
+  catch (e) { return -1; }
+}
+function ewChatSalin(tujuan, offset, panjang) {
+  var el = ewChatEl();
+  if (!el || !ewChat.input || typeof wasm_memory === "undefined") { return 0; }
+  try {
+    var bytes = new TextEncoder().encode(ewChat.input.value || "");
+    var awal = Math.max(0, offset | 0);
+    var jumlah = Math.min(panjang | 0, bytes.length - awal);
+    if (jumlah <= 0) { return 0; }
+    new Uint8Array(wasm_memory.buffer, tujuan, jumlah).set(bytes.subarray(awal, awal + jumlah));
+    return jumlah;
+  } catch (e) { return 0; }
+}
+function ewChatBersih() {
+  var el = ewChatEl();
+  if (el && ewChat.input) { try { ewChat.input.value = ""; } catch (e) {} }
+}
+function ewChatSaluan(teks) {
+  var el = ewChatEl();
+  if (el && ewChat.saluan) { try { ewChat.saluan.textContent = teks || "GLOBAL"; } catch (e) {} }
 }
 
 // --- Asset Minecraft lokal Milestone 9 (hanya perangkat pengguna) ---
@@ -664,12 +836,18 @@ miniquad_add_plugin({register_plugin: function(io) {
     return data[indeks] | 0;
   };
   io.env.ew_simpan_pengaturan = function(jarak, kualitas, bisu, orangPertama, assetMinecraft,
-      sensMouse, sensSentuh, invertY, ukuranTombol, opacityTombol, joystickKiri, kunciMouse, assetDitanya) {
+      sensMouse, sensSentuh, invertY, ukuranTombol, opacityTombol, joystickKiri, kunciMouse,
+      assetDitanya, volume, kualitasOtomatis, tampilFps) {
     try {
+      // Urutan array HARUS sama dengan indeks ew_muat_pengaturan di Rust:
+      // 0 jarak, 1 kualitas, 2 bisu, 3 orang_pertama, 4 asset,
+      // 5..11 kontrol, 12 asset_ditanya, 13 volume, 14 kualitas_otomatis, 15 tampil_fps.
       window.localStorage.setItem(EW_KUNCI_PENGATURAN,
         JSON.stringify([jarak | 0, kualitas | 0, bisu ? 1 : 0, orangPertama ? 1 : 0,
           assetMinecraft ? 1 : 0, sensMouse | 0, sensSentuh | 0, invertY ? 1 : 0,
-          ukuranTombol | 0, opacityTombol | 0, joystickKiri ? 1 : 0, kunciMouse ? 1 : 0, assetDitanya ? 1 : 0]));
+          ukuranTombol | 0, opacityTombol | 0, joystickKiri ? 1 : 0, kunciMouse ? 1 : 0,
+          assetDitanya ? 1 : 0, Math.max(0, Math.min(100, volume | 0)),
+          kualitasOtomatis ? 1 : 0, tampilFps ? 1 : 0]));
     } catch (e) {}
   };
   // --- Pointer lock mouse look (Milestone 9 rombak kontrol) ---
@@ -855,20 +1033,54 @@ miniquad_add_plugin({register_plugin: function(io) {
       ]));
     } catch (e) { /* localStorage tidak tersedia: status in-memory saja */ }
   };
-  io.env.ew_kirim_ringkasan = function(penghitungEvent, koin, nilaiUsaha, harianSelesai) {
+  io.env.ew_kirim_ringkasan = function(penghitungEvent, koin, nilaiUsaha, harianSelesai,
+      inv0, inv1, inv2, inv3, inv4) {
     var pesan = {
       tipe: "ringkasan-ekonomi",
       event_id: "ekonomi-" + penghitungEvent,
       koin: koin,
       nilai_usaha: nilaiUsaha,
-      misi_harian_selesai: !!harianSelesai
+      misi_harian_selesai: !!harianSelesai,
+      inventaris: [inv0 | 0, inv1 | 0, inv2 | 0, inv3 | 0, inv4 | 0]
     };
     window.__ewEkonomi = pesan;
     if (window.parent && window.parent !== window) {
       window.parent.postMessage(pesan, window.location.origin);
     }
   };
-  io.env.ew_suara = function(jenis, bisu) { ewSuara(jenis, bisu); };
+  io.env.ew_suara = function(jenis, bisu, volume) { ewSuara(jenis, bisu, volume); };
+  io.env.ew_chat_tampil = function(aktif) { ewChatAktif(aktif === 1); };
+  io.env.ew_chat_panjang = function() { return ewChatPanjang(); };
+  io.env.ew_chat_salin = function(tujuan, offset, panjang) {
+    return ewChatSalin(tujuan, offset, panjang);
+  };
+  io.env.ew_chat_bersih = function() { ewChatBersih(); };
+  io.env.ew_chat_saluan = function(ptr, panjang) {
+    var el = ewChatEl();
+    if (!el || typeof wasm_memory === "undefined") { return; }
+    try {
+      var bytes = new Uint8Array(wasm_memory.buffer, ptr, Math.max(0, panjang | 0));
+      ewChatSaluan(new TextDecoder().decode(bytes));
+    } catch (e) {}
+  };
+  io.env.ew_chat_kirim_flag = function() { var f = ewChat.kirimFlag; ewChat.kirimFlag = 0; return f | 0; };
+  io.env.ew_chat_salu_flag = function() { var f = ewChat.saluFlag; ewChat.saluFlag = 0; return f | 0; };
+  io.env.ew_chat_tutup_flag = function() { var f = ewChat.tutupFlag; ewChat.tutupFlag = 0; return f | 0; };
+  io.env.ew_chat_kirim_aktif = function(aktif) {
+    var b = document.getElementById("ew-chat-kirim");
+    if (!b) { return; }
+    var on = aktif === 1;
+    b.disabled = !on;
+    b.setAttribute("aria-disabled", on ? "false" : "true");
+    b.textContent = on ? "KIRIM" : "OFFLINE";
+  };
+  io.env.ew_kembali_dashboard = function() {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({tipe: "kembali-dashboard"}, window.location.origin);
+      }
+    } catch (e) {}
+  };
   // --- Avatar Milestone 4 ---
   io.env.ew_muat_avatar = function(bagian) {
     var kode = ewMuatAvatarKode();
@@ -876,6 +1088,127 @@ miniquad_add_plugin({register_plugin: function(io) {
   };
   io.env.ew_simpan_avatar = function(warna, aksesori, topi) {
     ewSimpanAvatar(warna, aksesori, topi);
+  };
+  // --- Dunia bersama multiplayer (metaverse): WebSocket ke /ws ---
+  // Transport web/APK: sesi cookie/Bearer ditukar lewat POST terlebih
+  // dahulu; hanya tiket sekali pakai yang boleh berada di URL /ws.
+  var ewWs = {sock: null, antre: [], status: 0, minta: null};
+  // Cermin untuk uji e2e: status + riwayat pesan masuk/keluar.
+  window.__ewWs = ewWs;
+  window.__ewWsRiwayat = [];
+  function ewWsCatat(arah, teks) {
+    window.__ewWsRiwayat.push({arah: arah, teks: teks, t: Date.now()});
+    if (window.__ewWsRiwayat.length > 400) { window.__ewWsRiwayat.shift(); }
+  }
+  function ewWsUrl() {
+    if (EW_API_BASE) {
+      return EW_API_BASE.replace(/^http/, "ws") + "/ws";
+    }
+    if (ewProxyAplikasi()) {
+      try {
+        var s = window.localStorage.getItem("ew-server");
+        if (s && /^https?:\/\//.test(s)) {
+          return s.replace(/\/+$/, "").replace(/^http/, "ws") + "/ws";
+        }
+      } catch (e) {}
+    }
+    var protokol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return protokol + "//" + window.location.host + "/ws";
+  }
+  io.env.ew_ws_buka = function() {
+    if (ewWs.minta || (ewWs.sock && (ewWs.status === 1 || ewWs.status === 2))) { return 0; }
+    if (ewWs.sock) { try { ewWs.sock.close(); } catch (e) {} ewWs.sock = null; }
+    ewWs.status = 1;
+    ewWs.antre = [];
+    ewWs.galat = null;
+    var kendali = typeof AbortController === "function" ? new AbortController() : null;
+    var permintaan = {kendali: kendali, timer: null};
+    ewWs.minta = permintaan;
+    var timer = window.setTimeout(function() {
+      if (kendali) { kendali.abort(); }
+      else if (ewWs.minta === permintaan) { ewWs.minta = null; ewWs.status = -1; }
+    }, 8000);
+    permintaan.timer = timer;
+    Promise.resolve().then(function() {
+      return ewApiFetch("/api/ws-tiket", {}, kendali ? kendali.signal : null);
+    }).then(function(r) {
+      if (!r.ok) { throw new Error("Tiket WebSocket ditolak (HTTP " + r.status + ")."); }
+      return r.json();
+    }).then(function(j) {
+      if (ewWs.minta !== permintaan) { return; }
+      if (!j || j.ok !== true || typeof j.tiket !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(j.tiket)) {
+        throw new Error("Server tidak mengembalikan tiket WebSocket.");
+      }
+      window.clearTimeout(timer);
+      var ws = new WebSocket(ewWsUrl() + "?tiket=" + encodeURIComponent(j.tiket));
+      ewWs.minta = null;
+      ewWs.sock = ws;
+      ws.onopen = function() { if (ewWs.sock === ws) { ewWs.status = 2; } };
+      ws.onmessage = function(ev) {
+        if (ewWs.sock !== ws) { return; }
+        var teks = String(ev.data);
+        ewWsCatat("<-", teks);
+        ewWs.antre.push(teks);
+        if (ewWs.antre.length > 500) { ewWs.antre.shift(); }
+      };
+      ws.onclose = function() {
+        if (ewWs.sock === ws) { ewWs.sock = null; ewWs.status = 0; }
+      };
+      ws.onerror = function() { if (ewWs.sock === ws) { ewWs.status = -1; } };
+    }).catch(function(e) {
+      window.clearTimeout(timer);
+      if (ewWs.minta !== permintaan) { return; }
+      ewWs.minta = null;
+      ewWs.status = -1;
+      ewWs.galat = String(e && e.message ? e.message : e);
+    });
+    return 0;
+  };
+  io.env.ew_ws_status = function() { return ewWs.status | 0; };
+  io.env.ew_ws_kirim = function(ptr, panjang) {
+    if (!ewWs.sock || ewWs.status !== 2 || typeof wasm_memory === "undefined") { return; }
+    var teks = new TextDecoder().decode(new Uint8Array(wasm_memory.buffer, ptr, panjang));
+    try { ewWs.sock.send(teks); } catch (e) {}
+    ewWsCatat("->", teks);
+  };
+  io.env.ew_ws_ukuran = function() {
+    if (!ewWs.antre.length) { return -1; }
+    try { return new TextEncoder().encode(ewWs.antre[0]).length; }
+    catch (e) { return -1; }
+  };
+  io.env.ew_ws_baca = function(tujuan, kap) {
+    if (!ewWs.antre.length || typeof wasm_memory === "undefined") { return -1; }
+    var bytes = new TextEncoder().encode(ewWs.antre[0]);
+    var n = Math.min(kap | 0, bytes.length);
+    if (n <= 0) { return -1; }
+    new Uint8Array(wasm_memory.buffer, tujuan, n).set(bytes.subarray(0, n));
+    if (n >= bytes.length) { ewWs.antre.shift(); }
+    else { ewWs.antre[0] = new TextDecoder().decode(bytes.subarray(n)); }
+    return n;
+  };
+  io.env.ew_ws_tutup = function() {
+    if (ewWs.minta) {
+      if (ewWs.minta.kendali) { ewWs.minta.kendali.abort(); }
+      window.clearTimeout(ewWs.minta.timer);
+      ewWs.minta = null;
+    }
+    try { if (ewWs.sock) { ewWs.sock.close(); } } catch (e) {}
+    ewWs.sock = null;
+    ewWs.status = 0;
+  };
+  // Opsi tampilan metaverse: [sembunyi nama, chat bisu, render pemain].
+  io.env.ew_muat_mv = function(indeks) {
+    try {
+      var d = JSON.parse(window.localStorage.getItem("ew-metaverse") || "null");
+      if (d && typeof d[indeks] === "number") { return d[indeks] | 0; }
+    } catch (e) {}
+    return -99999;
+  };
+  io.env.ew_simpan_mv = function(a, b, c) {
+    try {
+      window.localStorage.setItem("ew-metaverse",
+        JSON.stringify([a | 0, b | 0, c | 0]));
+    } catch (e) {}
   };
 }});
 // Bootstrap dengan loading/error/retry yang jelas (bukan layar hitam).

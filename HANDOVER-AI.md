@@ -56,6 +56,39 @@ dihapus di commit berikutnya bila repo dikelola git biasa.
   terbukti hijau penuh di run `50600028568` (commit `2fa6e5e`);
   anotasi `::notice` membawa SHA-256 tiap artefak.
 
+## Catatan UI/UX 24 Des 2026 (di atas v0.14.0, branch arena/dd38db84-lms-mc)
+
+Perubahan tertulis (belum diverifikasi di perangkat nyata, lihat
+`docs/PANDUAN-UJI-HP-PC-2026-12.md` untuk checklist uji penuh):
+
+- Header LMS: sticky, lebih rendah di HP (48px), nav overflow-x
+  geser + tanda aktif (warna + garis bawah emas + `aria-current`).
+- `/praktik` sekarang hanya bilah game (DASBOR / LAYAR PENUH / PANDUAN)
+  + game fullscreen (iframe 100dvh, `:fullscreen` didukung). Penjelasan
+  misi & panduan pindah ke route terpisah **`/praktik/panduan`** (masih
+  dengan header & nav aktif "Praktik Simulasi").
+- Menu game kini layar penuh (17 tombol, ≥44 px, 2/3/4 kolom sesuai
+  layar, PC grid di-center vertikal): LANJUT MAIN … Chat, Kembali ke
+  Dashboard LMS (EXE native: KELUAR GAME), Reset Simpanan.
+  Submenu KONTROL & SENSITIVITAS berisi Kualitas Otomatis/Manual,
+  Volume 0-100, FPS tampil/sembunyi (debug HUD di pojok kanan atas).
+- Mode kualitas 3 tingkat (Rendah/Sedang/Tinggi) + OTOMATIS dari FPS
+  awal (sampel setelah pemanasan 1,25 s; <30 Rendah, <50 Sedang);
+  simpanan baru default OTOMATIS. Batas NPC/avatar dirender 10/20/64
+  terdekat; bayangan/langit/awan/burung berskala per level.
+- Chat HP memakai bilah HTML (`#ew-chat` di `crates/game/index.html`,
+  disalin ke `static/game/`) — keyboard virtual tidak menutupi kolom
+  pesan/tombol KIRIM/SALURAN/TUTUP (bilah ikut naik via visualViewport);
+  di desktop tetap kanvas. Chat tidak mengunci joystick/kamera (sentuh
+  memakai flag tanpa chat). KIRIM nonaktif (abu) saat dunia bersama
+  terputus. Semua tombol sentuh ≥ 44 px dan tidak tumpang tindih.
+- Suara klik 660 Hz prosedural di website (semua a/button) dan di
+  game (menu/chat/frasa/gabah), menghormati mute + volume; volume
+  native dipakai juga di EXE.
+- Bizzy: panel bayangan besar diberi jarak aman (`.panel-aman`,
+  `h2.jarak-atas`, `p.teks-penjelasan` justify) — audit semua halaman
+  HP/PC masih perlu screenshot sebagai bukti.
+
 ## Bug/uji terakhir (penting, jangan diklaim beres)
 
 - HUD mobile v0.13.4 (panel misi ringkas bisa dilipat, minimap 84px,

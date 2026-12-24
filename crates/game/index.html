@@ -14,6 +14,26 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #ew-coba-lagi{display:none;background:#3f6b1c;color:#fff;border:3px solid #7bc043;padding:12px 22px;font-size:17px;font-weight:700;cursor:pointer}
 #ew-status{position:fixed;left:8px;bottom:8px;z-index:5;background:rgba(10,6,20,.82);color:#fff;border:1px solid #5d9b2f;padding:4px 7px;font-size:11px;line-height:1.3;max-width:min(62vw,340px);pointer-events:none}
 @media (max-height:480px){#ew-status{font-size:10px;max-width:46vw;padding:3px 6px}}
+/* Bilah chat HTML (keyboard virtual HP): mengambang di atas game,
+   tidak menutupi tombol kirim/kolom pesan saat keyboard HP muncul.
+   viewport-fit=cover + env(safe-area-inset-bottom) agar tidak
+   tertutup bilah navigasi Android. */
+#ew-chat{position:fixed;left:0;right:0;bottom:var(--ew-kbd,0px);z-index:6;display:none;
+  box-sizing:border-box;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+  background:rgba(12,8,22,.92);border-top:2px solid #5d9b2f;
+  flex-wrap:wrap;gap:6px;align-items:center;font-family:system-ui,sans-serif}
+#ew-chat.aktif{display:flex}
+#ew-chat-saluan{background:#2a1d44;color:#cbb6ff;border:2px solid #8a6fd6;
+  border-radius:8px;padding:10px 12px;min-width:96px;min-height:44px;font-size:15px;font-weight:700}
+#ew-chat-input{flex:1 1 140px;min-width:120px;min-height:44px;box-sizing:border-box;
+  background:#1d1430;color:#fff;border:2px solid #5d9b2f;border-radius:8px;
+  padding:10px 12px;font-size:16px;outline:none}
+#ew-chat-input::placeholder{color:#9b8fc0}
+#ew-chat-kirim{background:#3f6b1c;color:#fff;border:2px solid #7bc043;
+  border-radius:8px;padding:10px 18px;min-height:44px;font-size:16px;font-weight:700}
+#ew-chat-kirim:disabled{background:#3a3a3a;color:#8f8f8f;border-color:#5a5a5a;cursor:not-allowed}
+#ew-chat-tutup{background:#5a2230;color:#fff;border:2px solid #c0566b;
+  border-radius:8px;padding:10px 14px;min-height:44px;font-size:16px;font-weight:700}
 </style>
 </head>
 <body>
@@ -24,6 +44,13 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 </div></div>
 <div id="ew-status">Klik/ketuk game dulu agar keyboard aktif.</div>
 <canvas id="glcanvas" tabindex="1" aria-label="Dunia 3D Entrepreneur World. Gunakan WASD atau tombol sentuh untuk bergerak, Space atau tombol LOMPAT untuk melompat, drag atau Q/E untuk kamera, C untuk orang pertama/ketiga, F atau tombol INTERAKSI untuk menyelesaikan misi dan masuk ruangan, B untuk panel usaha, V untuk avatar dan skin karakter, N untuk peta besar dan fast travel, K untuk kualitas grafis, M untuk suara."></canvas>
+<div id="ew-chat" role="group" aria-label="Chat dunia bersama">
+  <button id="ew-chat-saluan" type="button" aria-label="Ganti saluran chat">GLOBAL</button>
+  <input id="ew-chat-input" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" autocorrect="off"
+    maxlength="160" placeholder="Ketik pesan… (Enter kirim, Tab saluran)">
+  <button id="ew-chat-kirim" type="button">KIRIM</button>
+  <button id="ew-chat-tutup" type="button" aria-label="Tutup chat">TUTUP</button>
+</div>
 <script src="mq_js_bundle.js"></script>
 <script>
 // Kontrak integrasi: /game/index.html?misi=<slug>&avatar=<warna>-<aksesori>-<topi>
@@ -345,15 +372,22 @@ function ewMulaiMusik() {
   var skala = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25]; // pentatonik C
   ewAudio.timerMusik = window.setInterval(function() {
     if (ewAudio.bisu || !ewAudio.ctx || ewAudio.ctx.state !== "running") { return; }
+    var vol = typeof ewAudio.volume === "number" ? ewAudio.volume : 0.8;
+    if (vol <= 0) { return; }
     // Pola deterministik lembut, bukan acak murni.
     var indeks = [0, 2, 4, 3, 5, 4, 2, 1][ewAudio.langkah % 8];
     ewAudio.langkah += 1;
-    ewNada(skala[indeks], 0, 1.6, 0.035, "triangle");
-    if (ewAudio.langkah % 4 === 0) { ewNada(130.81, 0, 2.0, 0.025, "sine"); }
+    ewNada(skala[indeks], 0, 1.6, 0.035 * vol, "triangle");
+    if (ewAudio.langkah % 4 === 0) { ewNada(130.81, 0, 2.0, 0.025 * vol, "sine"); }
   }, 2200);
 }
-function ewSuara(jenis, bisu) {
+// jenis: 0=klik 1=sukses 2=koin 3=gagal 4=pintu 99=atur mute saja.
+// volume: 0-100 dari pengaturan; disimpan ke ewAudio.volume dipakai musik.
+function ewSuara(jenis, bisu, volume) {
   ewAudio.bisu = !!bisu;
+  ewAudio.volume = (typeof volume === "number" && isFinite(volume))
+    ? Math.max(0, Math.min(100, volume)) / 100 : 0.8;
+  var vol = ewAudio.volume;
   if (ewAudio.bisu) {
     if (ewAudio.timerMusik) {
       window.clearInterval(ewAudio.timerMusik);
@@ -361,22 +395,127 @@ function ewSuara(jenis, bisu) {
     }
     return;
   }
+  if (vol <= 0) { return; }
   if (!ewPastikanAudio()) { return; }
   ewMulaiMusik();
-  // jenis: 0=klik 1=sukses 2=koin 3=gagal 4=pintu 99=atur mute saja
-  if (jenis === 0) { ewNada(660, 0, 0.12, 0.08, "square"); }
+  var v = function(g) { return Math.max(0.001, g * vol); };
+  if (jenis === 0) { ewNada(660, 0, 0.09, v(0.06), "square"); }
   else if (jenis === 1) {
-    ewNada(523.25, 0, 0.18, 0.10, "triangle");
-    ewNada(659.25, 0.12, 0.18, 0.10, "triangle");
-    ewNada(783.99, 0.24, 0.30, 0.12, "triangle");
+    ewNada(523.25, 0, 0.18, v(0.10), "triangle");
+    ewNada(659.25, 0.12, 0.18, v(0.10), "triangle");
+    ewNada(783.99, 0.24, 0.30, v(0.12), "triangle");
   } else if (jenis === 2) {
-    ewNada(987.77, 0, 0.10, 0.09, "sine");
-    ewNada(1318.5, 0.07, 0.16, 0.09, "sine");
-  } else if (jenis === 3) { ewNada(196, 0, 0.25, 0.09, "sawtooth"); }
+    ewNada(987.77, 0, 0.10, v(0.09), "sine");
+    ewNada(1318.5, 0.07, 0.16, v(0.09), "sine");
+  } else if (jenis === 3) { ewNada(196, 0, 0.25, v(0.09), "sawtooth"); }
   else if (jenis === 4) {
-    ewNada(392, 0, 0.16, 0.08, "triangle");
-    ewNada(587.33, 0.10, 0.22, 0.08, "triangle");
+    ewNada(392, 0, 0.16, v(0.08), "triangle");
+    ewNada(587.33, 0.10, 0.22, v(0.08), "triangle");
   }
+}
+
+// --- Bilah chat HTML HP (keyboard virtual) ---
+// Di HP, input canvas tidak memicu keyboard virtual; bilah HTML ini
+// menampilkan <input> asli + tombol SALURAN/KIRIM/TUTUP (target sentuh
+// >= 44 px). Bilah mengambang di atas game dan ikut naik saat keyboard
+// HP muncul (visualViewport) sehingga kolom pesan & tombol kirim tidak
+// tertutup. Rust membaca nilai <input> tiap frame; input canvas tidak
+// menerima karakter ganda karena fokus ada di bilah.
+var ewChat = {el: null, input: null, saluan: null, kirim: null, tutup: null,
+  kirimFlag: 0, saluFlag: 0, tutupFlag: 0, aktif: false};
+function ewChatEl() {
+  if (ewChat.el) { return ewChat.el; }
+  ewChat.el = document.getElementById("ew-chat");
+  if (!ewChat.el) { return null; }
+  ewChat.input = document.getElementById("ew-chat-input");
+  ewChat.saluan = document.getElementById("ew-chat-saluan");
+  ewChat.kirim = document.getElementById("ew-chat-kirim");
+  ewChat.tutup = document.getElementById("ew-chat-tutup");
+  if (ewChat.saluan) {
+    ewChat.saluan.addEventListener("click", function() {
+      ewChat.saluFlag = 1;
+      try { ewChat.saluan.blur(); } catch (e) {}
+    });
+  }
+  if (ewChat.kirim) {
+    ewChat.kirim.addEventListener("click", function() {
+      ewChat.kirimFlag = 1;
+      try { ewChat.kirim.blur(); } catch (e) {}
+    });
+  }
+  if (ewChat.tutup) {
+    ewChat.tutup.addEventListener("click", function() {
+      ewChat.tutupFlag = 1;
+      try { ewChat.tutup.blur(); } catch (e) {}
+    });
+  }
+  if (ewChat.input) {
+    ewChat.input.addEventListener("keydown", function(e) {
+      if (e.key === "Enter") { e.preventDefault(); ewChat.kirimFlag = 1; }
+      else if (e.key === "Tab") { e.preventDefault(); ewChat.saluFlag = 1; }
+      else if (e.key === "Escape") { e.preventDefault(); ewChat.tutupFlag = 1; }
+    });
+    // Keyboard HP muncul/hilang: naikkan bilah setinggi keyboard agar
+    // kolom pesan & KIRIM tetap terlihat di atasnya.
+    var perbaruiKbd = function() {
+      var kbd = 0;
+      try {
+        if (window.visualViewport) {
+          kbd = Math.max(0, window.innerHeight - window.visualViewport.height
+            - window.visualViewport.offsetTop);
+        }
+      } catch (e) { kbd = 0; }
+      document.documentElement.style.setProperty("--ew-kbd", Math.round(kbd) + "px");
+    };
+    window.addEventListener("resize", perbaruiKbd);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", perbaruiKbd);
+      window.visualViewport.addEventListener("scroll", perbaruiKbd);
+    }
+    perbaruiKbd();
+  }
+  return ewChat.el;
+}
+function ewChatAktif(aktif) {
+  var el = ewChatEl();
+  if (!el) { return; }
+  var on = !!aktif;
+  if (on === ewChat.aktif) { return; }
+  ewChat.aktif = on;
+  el.classList.toggle("aktif", on);
+  if (on) {
+    window.setTimeout(function() {
+      try { if (ewChat.input) { ewChat.input.focus(); } } catch (e) {}
+    }, 40);
+  } else {
+    try { if (ewChat.input) { ewChat.input.blur(); } } catch (e) {}
+  }
+}
+function ewChatPanjang() {
+  var el = ewChatEl();
+  if (!el || !ewChat.input) { return -1; }
+  try { return new TextEncoder().encode(ewChat.input.value || "").length; }
+  catch (e) { return -1; }
+}
+function ewChatSalin(tujuan, offset, panjang) {
+  var el = ewChatEl();
+  if (!el || !ewChat.input || typeof wasm_memory === "undefined") { return 0; }
+  try {
+    var bytes = new TextEncoder().encode(ewChat.input.value || "");
+    var awal = Math.max(0, offset | 0);
+    var jumlah = Math.min(panjang | 0, bytes.length - awal);
+    if (jumlah <= 0) { return 0; }
+    new Uint8Array(wasm_memory.buffer, tujuan, jumlah).set(bytes.subarray(awal, awal + jumlah));
+    return jumlah;
+  } catch (e) { return 0; }
+}
+function ewChatBersih() {
+  var el = ewChatEl();
+  if (el && ewChat.input) { try { ewChat.input.value = ""; } catch (e) {} }
+}
+function ewChatSaluan(teks) {
+  var el = ewChatEl();
+  if (el && ewChat.saluan) { try { ewChat.saluan.textContent = teks || "GLOBAL"; } catch (e) {} }
 }
 
 // --- Asset Minecraft lokal Milestone 9 (hanya perangkat pengguna) ---
@@ -697,12 +836,18 @@ miniquad_add_plugin({register_plugin: function(io) {
     return data[indeks] | 0;
   };
   io.env.ew_simpan_pengaturan = function(jarak, kualitas, bisu, orangPertama, assetMinecraft,
-      sensMouse, sensSentuh, invertY, ukuranTombol, opacityTombol, joystickKiri, kunciMouse, assetDitanya) {
+      sensMouse, sensSentuh, invertY, ukuranTombol, opacityTombol, joystickKiri, kunciMouse,
+      assetDitanya, volume, kualitasOtomatis, tampilFps) {
     try {
+      // Urutan array HARUS sama dengan indeks ew_muat_pengaturan di Rust:
+      // 0 jarak, 1 kualitas, 2 bisu, 3 orang_pertama, 4 asset,
+      // 5..11 kontrol, 12 asset_ditanya, 13 volume, 14 kualitas_otomatis, 15 tampil_fps.
       window.localStorage.setItem(EW_KUNCI_PENGATURAN,
         JSON.stringify([jarak | 0, kualitas | 0, bisu ? 1 : 0, orangPertama ? 1 : 0,
           assetMinecraft ? 1 : 0, sensMouse | 0, sensSentuh | 0, invertY ? 1 : 0,
-          ukuranTombol | 0, opacityTombol | 0, joystickKiri ? 1 : 0, kunciMouse ? 1 : 0, assetDitanya ? 1 : 0]));
+          ukuranTombol | 0, opacityTombol | 0, joystickKiri ? 1 : 0, kunciMouse ? 1 : 0,
+          assetDitanya ? 1 : 0, Math.max(0, Math.min(100, volume | 0)),
+          kualitasOtomatis ? 1 : 0, tampilFps ? 1 : 0]));
     } catch (e) {}
   };
   // --- Pointer lock mouse look (Milestone 9 rombak kontrol) ---
@@ -903,7 +1048,39 @@ miniquad_add_plugin({register_plugin: function(io) {
       window.parent.postMessage(pesan, window.location.origin);
     }
   };
-  io.env.ew_suara = function(jenis, bisu) { ewSuara(jenis, bisu); };
+  io.env.ew_suara = function(jenis, bisu, volume) { ewSuara(jenis, bisu, volume); };
+  io.env.ew_chat_tampil = function(aktif) { ewChatAktif(aktif === 1); };
+  io.env.ew_chat_panjang = function() { return ewChatPanjang(); };
+  io.env.ew_chat_salin = function(tujuan, offset, panjang) {
+    return ewChatSalin(tujuan, offset, panjang);
+  };
+  io.env.ew_chat_bersih = function() { ewChatBersih(); };
+  io.env.ew_chat_saluan = function(ptr, panjang) {
+    var el = ewChatEl();
+    if (!el || typeof wasm_memory === "undefined") { return; }
+    try {
+      var bytes = new Uint8Array(wasm_memory.buffer, ptr, Math.max(0, panjang | 0));
+      ewChatSaluan(new TextDecoder().decode(bytes));
+    } catch (e) {}
+  };
+  io.env.ew_chat_kirim_flag = function() { var f = ewChat.kirimFlag; ewChat.kirimFlag = 0; return f | 0; };
+  io.env.ew_chat_salu_flag = function() { var f = ewChat.saluFlag; ewChat.saluFlag = 0; return f | 0; };
+  io.env.ew_chat_tutup_flag = function() { var f = ewChat.tutupFlag; ewChat.tutupFlag = 0; return f | 0; };
+  io.env.ew_chat_kirim_aktif = function(aktif) {
+    var b = document.getElementById("ew-chat-kirim");
+    if (!b) { return; }
+    var on = aktif === 1;
+    b.disabled = !on;
+    b.setAttribute("aria-disabled", on ? "false" : "true");
+    b.textContent = on ? "KIRIM" : "OFFLINE";
+  };
+  io.env.ew_kembali_dashboard = function() {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({tipe: "kembali-dashboard"}, window.location.origin);
+      }
+    } catch (e) {}
+  };
   // --- Avatar Milestone 4 ---
   io.env.ew_muat_avatar = function(bagian) {
     var kode = ewMuatAvatarKode();
