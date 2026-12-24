@@ -10476,9 +10476,11 @@ mod uji {
 
     #[test]
     fn kualitas_dari_fps_awal() {
-        assert_eq!(Kualitas::dari_fps(30.0), Kualitas::Rendah);
-        assert_eq!(Kualitas::dari_fps(44.9), Kualitas::Rendah);
-        assert_eq!(Kualitas::dari_fps(45.0), Kualitas::Tinggi);
+        // Tiga tingkat (v0.14.x): <30 Rendah, <50 Sedang, sisanya Tinggi.
+        assert_eq!(Kualitas::dari_fps(29.9), Kualitas::Rendah);
+        assert_eq!(Kualitas::dari_fps(30.0), Kualitas::Sedang);
+        assert_eq!(Kualitas::dari_fps(49.9), Kualitas::Sedang);
+        assert_eq!(Kualitas::dari_fps(50.0), Kualitas::Tinggi);
         assert_eq!(Kualitas::dari_fps(60.0), Kualitas::Tinggi);
     }
 }
