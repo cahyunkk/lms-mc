@@ -95,8 +95,6 @@ use voxel::VoxelWorld;
 /// mengubah semua tanda tangan fungsi gambar. Game berjalan satu
 /// utas (wasm/desktop), jadi `Relaxed` cukup.
 static KUALITAS_LEVEL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
-/// Kompatibel lama: `true` bila level Rendah.
-static KUALITAS_RENDAH: AtomicBool = AtomicBool::new(false);
 /// Opacity tombol sentuh (persen) dari pengaturan kontrol.
 static ALPHA_TOMBOL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(82);
 /// Apakah pengguna sudah pernah ditanya soal asset Minecraft lokal
@@ -231,17 +229,12 @@ fn gambar_sembilan_iris(tekstur: &Texture2D, rect: Rect, warna: Color) {
     }
 }
 
-fn kualitas_rendah() -> bool {
-    KUALITAS_RENDAH.load(Ordering::Relaxed)
-}
-
 fn kualitas_level() -> u8 {
     KUALITAS_LEVEL.load(Ordering::Relaxed)
 }
 
 fn terapkan_level_kualitas(k: Kualitas) {
     KUALITAS_LEVEL.store(k.level(), Ordering::Relaxed);
-    KUALITAS_RENDAH.store(k == Kualitas::Rendah, Ordering::Relaxed);
 }
 
 const WARNA_RUMPUT: Color = Color::new(0.36, 0.61, 0.18, 1.0);
@@ -5093,7 +5086,8 @@ async fn main() {
     let mut matriks_kamera_dunia = Mat4::IDENTITY;
     let mut kualitas = pengaturan_awal.kualitas;
     let mut kualitas_manual = pengaturan_awal.ada_simpanan && !pengaturan_awal.kualitas_otomatis;
-    let mut kualitas_ditentukan = pengaturan_awal.ada_simpanan && !pengaturan_awal.kualitas_otomatis;
+    let mut kualitas_ditentukan =
+        pengaturan_awal.ada_simpanan && !pengaturan_awal.kualitas_otomatis;
     let mut kualitas_otomatis = pengaturan_awal.kualitas_otomatis;
     let waktu_mulai = get_time();
     let mut sampel_dt = 0.0_f32;
@@ -5478,7 +5472,7 @@ async fn main() {
                 }
             }
         }
-        KUALITAS_RENDAH.store(kualitas == Kualitas::Rendah, Ordering::Relaxed);
+        terapkan_level_kualitas(kualitas);
 
         // Reset misi harian bila hari berganti saat bermain.
         let hari = hari_ini();
@@ -5933,7 +5927,8 @@ async fn main() {
             kualitas = kualitas.berikutnya();
             kualitas_manual = true;
             kualitas_ditentukan = true;
-            KUALITAS_RENDAH.store(kualitas == Kualitas::Rendah, Ordering::Relaxed);
+            kualitas_otomatis = false;
+            terapkan_level_kualitas(kualitas);
             simpan_atur(
                 jarak_render,
                 kualitas,
@@ -8177,7 +8172,8 @@ async fn main() {
                     _ => jarak_render.radius() + 8.0,
                 };
                 let id_remote: Vec<i64> = metaverse.pemain.keys().copied().collect();
-                let mut remote_jarak: Vec<(i64, Vec3, f32, f32)> = Vec::with_capacity(id_remote.len());
+                let mut remote_jarak: Vec<(i64, Vec3, f32, f32)> =
+                    Vec::with_capacity(id_remote.len());
                 for id in id_remote {
                     let Some(p) = metaverse.pemain.get(&id) else {
                         continue;
@@ -8259,20 +8255,10 @@ async fn main() {
         set_default_camera();
         // Debug FPS (pengaturan > FPS: TAMPIL): pojok kanan atas, kecil.
         if tampil_fps {
-            let teks = format!(
-                "FPS {:.0} • {}",
-                fps_tampil,
-                kualitas.label()
-            );
+            let teks = format!("FPS {:.0} • {}", fps_tampil, kualitas.label());
             let uk = measure_text(&teks, None, 16, 1.0);
             let x = (lebar - uk.width - 18.0).max(8.0);
-            draw_rectangle(
-                x - 6.0,
-                8.0,
-                uk.width + 12.0,
-                24.0,
-                Color::new(0.0, 0.0, 0.0, 0.6),
-            );
+            draw_rectangle(x - 6.0, 8.0, uk.width + 12.0, 24.0, Color::new(0.0, 0.0, 0.0, 0.6));
             draw_text(&teks, x, 25.0, 16.0, Color::new(0.7, 1.0, 0.7, 1.0));
         }
         // Dunia bersama: nama di atas avatar (proyeksi kamera3D) +
@@ -9979,7 +9965,10 @@ mod uji {
             for i in 0..l.tombol.len() {
                 for j in (i + 1)..l.tombol.len() {
                     let (a, b) = (l.tombol[i], l.tombol[j]);
-                    let tumpuk = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+                    let tumpuk = a.x < b.x + b.w
+                        && b.x < a.x + a.w
+                        && a.y < b.y + b.h
+                        && b.y < a.y + a.h;
                     assert!(!tumpuk, "tombol {i} & {j} tumpang tindih di {w}x{h}");
                 }
             }

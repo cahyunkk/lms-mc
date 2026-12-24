@@ -1283,7 +1283,12 @@ pub fn rect_hud_chat(lebar: f32, tinggi: f32, mode_sentuh: bool) -> HudChat {
     if panel.w >= 470.0 && tinggi >= 480.0 {
         let x = panel.x + panel.w - 152.0;
         for i in 0..3 {
-            online.push(Rect::new(x, panel.y + 8.0 + h_tombol + 8.0 + h_tombol + 8.0 + i as f32 * (h_tombol + 4.0), 144.0, h_tombol));
+            online.push(Rect::new(
+                x,
+                panel.y + 8.0 + h_tombol + 8.0 + h_tombol + 8.0 + i as f32 * (h_tombol + 4.0),
+                144.0,
+                h_tombol,
+            ));
         }
     }
     // Tombol GABUNG misi kelompok: di kanan tombol chat bila muat,
@@ -1996,7 +2001,9 @@ mod uji {
     #[test]
     fn chat_tombol_sentuh_min_44px_dan_tidak_tumpang_tindih() {
         // Samsung landscape 800x360 + portrait 360x640 + desktop.
-        for (lebar, tinggi, sentuh) in [(800.0, 360.0, true), (360.0, 640.0, true), (1280.0, 720.0, false)] {
+        for (lebar, tinggi, sentuh) in
+            [(800.0, 360.0, true), (360.0, 640.0, true), (1280.0, 720.0, false)]
+        {
             let hud = rect_hud_chat(lebar, tinggi, sentuh);
             if sentuh {
                 for r in [
