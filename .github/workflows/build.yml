@@ -117,7 +117,22 @@ jobs:
         with:
           key: wasm
       - name: ./build-game.sh
-        run: ./build-game.sh
+        run: |
+          set +e
+          ./build-game.sh 2>&1 | tee /tmp/wasm.log
+          st=${PIPESTATUS[0]}
+          if [ "$st" != 0 ]; then
+            python3 - << 'PYEOF'
+            d = open("/tmp/wasm.log","rb").read().decode("utf-8","replace")[-9000:]
+            n = 3000
+            i = 0
+            while i < len(d):
+                chunk = d[i:i+n].replace("%","%25").replace("\n","%0A")
+                print("::error::WCHUNK%d " % (i//n) + chunk)
+                i += n
+            PYEOF
+            exit 1
+          fi
       - name: Anotasi SHA-256 game.wasm
         run: |
           echo "::notice title=SHA256 game.wasm::$(sha256sum static/game/game.wasm | cut -d' ' -f1) ($(stat -c%s static/game/game.wasm) byte)"
