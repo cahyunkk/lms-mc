@@ -1214,64 +1214,89 @@ pub struct HudChat {
     pub online: Vec<Rect>,
 }
 
+/// Ukuran sentuh minimum tombol chat (px logis): semua tombol
+/// interaksi chat >= 44 px agar mudah ditekan di HP.
+pub const SENTUH_MIN_CHAT: f32 = 44.0;
+
 /// Hitung tata letak panel chat untuk ukuran layar ini.
+/// Semua tombol >= 44 px di mode sentuh; panel tidak menumpuk
+/// joystick/LOMPAT/INTERAKSI/MENU (tombol CHAT di atas joystick,
+/// GABUNG di kanan panel atau di atas panel).
 pub fn rect_hud_chat(lebar: f32, tinggi: f32, mode_sentuh: bool) -> HudChat {
     let skala = if mode_sentuh {
         (lebar.min(tinggi) / 480.0).clamp(0.8, 1.4)
     } else {
         1.0
     };
-    // Tombol CHAT saat tertutup: kiri bawah, di atas zona joystick.
+    let h_tombol = if mode_sentuh { SENTUH_MIN_CHAT } else { 40.0 };
+    // Tombol CHAT saat tertutup: kiri bawah, di atas zona joystick
+    // (joystick di tinggi-68 jari ~48, atasnya ~tinggi-116).
     let tombol = Rect::new(
         12.0,
-        tinggi - if mode_sentuh { 214.0 } else { 54.0 },
-        (104.0 * skala).min(lebar - 24.0),
-        34.0 * skala,
+        tinggi - if mode_sentuh { 170.0 } else { 60.0 },
+        (124.0 * skala).min(lebar - 24.0).max(96.0),
+        h_tombol,
     );
-    let panel_w = (520.0 * skala).min(lebar - 24.0);
-    let panel = Rect::new(
-        12.0,
-        tinggi - (if mode_sentuh { 244.0 } else { 232.0 }),
-        panel_w,
-        212.0 * skala,
+    let panel_w = (560.0 * skala).min(lebar - 24.0);
+    // Panel ringkas di landscape pendek (HP 800x360): 220 px agar
+    // masih ada ruang game di atasnya; lebih tinggi di portrait/desktop.
+    let panel_h = if mode_sentuh && tinggi < 480.0 {
+        220.0
+    } else if mode_sentuh {
+        276.0
+    } else {
+        240.0
+    };
+    let panel = Rect::new(12.0, tinggi - panel_h - 8.0, panel_w, panel_h);
+    let saluan = Rect::new(panel.x + 10.0, panel.y + 8.0, 150.0 * skala, h_tombol);
+    let tutup = Rect::new(
+        panel.x + panel.w - h_tombol - 8.0,
+        panel.y + 8.0,
+        h_tombol,
+        h_tombol,
     );
-    let saluan = Rect::new(panel.x + 10.0, panel.y + 8.0, 120.0 * skala, 26.0 * skala);
-    let tutup = Rect::new(panel.x + panel.w - 34.0, panel.y + 6.0, 28.0, 28.0);
     let kotak = Rect::new(
         panel.x + 10.0,
-        panel.y + panel.h - 40.0,
-        (panel.w - 140.0 * skala).max(80.0),
-        30.0,
+        panel.y + panel.h - h_tombol - 10.0,
+        (panel.w - 150.0 * skala - 26.0).max(80.0),
+        h_tombol,
     );
-    let kirim = Rect::new(kotak.x + kotak.w + 6.0, kotak.y, 118.0 * skala, 30.0);
+    let kirim = Rect::new(kotak.x + kotak.w + 6.0, kotak.y, 120.0 * skala, h_tombol);
     let mut frasa = [Rect::new(0.0, 0.0, 0.0, 0.0); 4];
     let frasa_w = (panel.w - 20.0 - 12.0) / 4.0;
     for (i, r) in frasa.iter_mut().enumerate() {
         *r = Rect::new(
             panel.x + 10.0 + i as f32 * (frasa_w + 4.0),
-            panel.y + 40.0,
+            panel.y + 8.0 + h_tombol + 8.0,
             frasa_w,
-            24.0 * skala,
+            h_tombol,
         );
     }
-    // Kolom daftar online di kanan panel (hanya bila muat).
+    // Kolom daftar online di kanan panel: hanya bila muat lebar DAN
+    // tinggi (landscape pendek menyembunyikan daftar; jumlah online
+    // tetap tampil di baris status, bisik memakai pengirim terakhir).
     let mut online = Vec::new();
-    if panel.w >= 470.0 {
+    if panel.w >= 470.0 && tinggi >= 480.0 {
         let x = panel.x + panel.w - 152.0;
-        for i in 0..5 {
-            online.push(Rect::new(x, panel.y + 72.0 + i as f32 * 19.0, 144.0, 18.0));
+        for i in 0..3 {
+            online.push(Rect::new(
+                x,
+                panel.y + 8.0 + h_tombol + 8.0 + h_tombol + 8.0 + i as f32 * (h_tombol + 4.0),
+                144.0,
+                h_tombol,
+            ));
         }
     }
     // Tombol GABUNG misi kelompok: di kanan tombol chat bila muat,
     // kalau tidak di atas panel (kanan atas) agar tak tertutup.
-    let gabung = if lebar - (panel.x + panel.w) >= 130.0 {
-        Rect::new(panel.x + panel.w + 8.0, tombol.y, 118.0 * skala, tombol.h)
+    let gabung = if lebar - (panel.x + panel.w) >= 140.0 {
+        Rect::new(panel.x + panel.w + 8.0, tombol.y, 124.0 * skala, h_tombol)
     } else {
         Rect::new(
-            (lebar - 130.0).max(12.0),
-            panel.y - 86.0,
-            118.0 * skala,
-            34.0 * skala,
+            (lebar - 136.0).max(12.0),
+            (panel.y - h_tombol - 12.0).max(8.0),
+            124.0 * skala,
+            h_tombol,
         )
     };
     HudChat {
@@ -1326,6 +1351,19 @@ fn potong(teks: &str, maks: usize) -> String {
     }
 }
 
+/// `true` bila tombol sedang ditekan (mouse ditahan di dalamnya atau
+/// jari sentuh masih menahannya). Dipakai untuk status visual
+/// ditekan pada semua tombol chat.
+fn tombol_ditekan(rect: Rect) -> bool {
+    let (mx, my) = mouse_position();
+    if rect.contains(vec2(mx, my)) && is_mouse_button_down(MouseButton::Left) {
+        return true;
+    }
+    touches().iter().any(|t| {
+        rect.contains(t.position) && !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)
+    })
+}
+
 /// Gambar elemen dunia bersama di layar (setelah set_default_camera):
 /// nama di atas avatar, tombol/panel chat, daftar online, pesan
 /// sistem, dan kartu profil singkat.
@@ -1373,12 +1411,17 @@ pub fn gambar_metaverse(
     let hud = rect_hud_chat(lebar, tinggi, mode_sentuh);
 
     // Tombol GABUNG misi kelompok (selalu terlihat; di luar panel).
+    let gabung_ditekan = tombol_ditekan(hud.gabung);
     draw_rectangle(
-        hud.gabung.x,
-        hud.gabung.y,
+        hud.gabung.x + if gabung_ditekan { 1.0 } else { 0.0 },
+        hud.gabung.y + if gabung_ditekan { 1.0 } else { 0.0 },
         hud.gabung.w,
         hud.gabung.h,
-        Color::new(0.16, 0.24, 0.1, 0.92),
+        if gabung_ditekan {
+            Color::new(0.10, 0.16, 0.06, 0.95)
+        } else {
+            Color::new(0.16, 0.24, 0.1, 0.92)
+        },
     );
     draw_rectangle_lines(
         hud.gabung.x,
@@ -1391,19 +1434,24 @@ pub fn gambar_metaverse(
     draw_text(
         "GABUNG",
         hud.gabung.x + 6.0,
-        hud.gabung.y + hud.gabung.h - 9.0,
-        13.0,
+        hud.gabung.y + hud.gabung.h - 12.0,
+        15.0,
         Color::new(1.0, 0.95, 0.7, 1.0),
     );
 
     // 2) Tombol CHAT saat tertutup + indikator singkat.
     if !mv.chat_terbuka {
+        let chat_ditekan = tombol_ditekan(hud.tombol);
         draw_rectangle(
-            hud.tombol.x,
-            hud.tombol.y,
+            hud.tombol.x + if chat_ditekan { 1.0 } else { 0.0 },
+            hud.tombol.y + if chat_ditekan { 1.0 } else { 0.0 },
             hud.tombol.w,
             hud.tombol.h,
-            Color::new(0.06, 0.11, 0.09, 0.85),
+            if chat_ditekan {
+                Color::new(0.03, 0.06, 0.05, 0.95)
+            } else {
+                Color::new(0.06, 0.11, 0.09, 0.85)
+            },
         );
         draw_rectangle_lines(
             hud.tombol.x,
@@ -1414,12 +1462,12 @@ pub fn gambar_metaverse(
             Color::new(0.45, 0.72, 0.30, 1.0),
         );
         let label = if mode_sentuh { "CHAT" } else { "CHAT (Enter)" };
-        let uk = measure_text(label, None, 15, 1.0);
+        let uk = measure_text(label, None, 16, 1.0);
         draw_text(
             label,
             hud.tombol.x + (hud.tombol.w - uk.width).max(4.0) / 2.0,
-            hud.tombol.y + hud.tombol.h - 9.0,
-            15.0,
+            hud.tombol.y + hud.tombol.h - 13.0,
+            16.0,
             Color::new(0.9, 1.0, 0.9, 1.0),
         );
         // Titik status koneksi di kanan tombol.
@@ -1455,29 +1503,66 @@ pub fn gambar_metaverse(
         Color::new(0.45, 0.72, 0.30, 1.0),
     );
 
-    // Saluran aktif.
-    let label_salu = format!("[{}]", mv.nama_salu());
+    // Saluran aktif (ketuk untuk ganti global/distrik/bisik).
+    let label_salu = if mv.chat_salu == 2 && !mv.chat_target.is_empty() {
+        format!("[bisik: {}]", potong(&mv.chat_target, 12))
+    } else {
+        format!("[{}]", mv.nama_salu())
+    };
+    let salu_ditekan = tombol_ditekan(hud.saluan);
     draw_rectangle(
+        hud.saluan.x + if salu_ditekan { 1.0 } else { 0.0 },
+        hud.saluan.y + if salu_ditekan { 1.0 } else { 0.0 },
+        hud.saluan.w,
+        hud.saluan.h,
+        if salu_ditekan {
+            Color::new(0.08, 0.14, 0.09, 1.0)
+        } else {
+            Color::new(0.14, 0.24, 0.16, 1.0)
+        },
+    );
+    draw_rectangle_lines(
         hud.saluan.x,
         hud.saluan.y,
         hud.saluan.w,
         hud.saluan.h,
-        Color::new(0.14, 0.24, 0.16, 1.0),
+        2.0,
+        Color::new(0.45, 0.72, 0.30, 1.0),
     );
     draw_text(
         &label_salu,
         hud.saluan.x + 8.0,
-        hud.saluan.y + 18.0,
+        hud.saluan.y + hud.saluan.h - 13.0,
         15.0,
         Color::new(0.85, 1.0, 0.8, 1.0),
     );
     // Tombol tutup.
+    let tutup_ditekan = tombol_ditekan(hud.tutup);
+    draw_rectangle(
+        hud.tutup.x,
+        hud.tutup.y,
+        hud.tutup.w,
+        hud.tutup.h,
+        if tutup_ditekan {
+            Color::new(0.35, 0.12, 0.10, 1.0)
+        } else {
+            Color::new(0.20, 0.10, 0.10, 1.0)
+        },
+    );
+    draw_rectangle_lines(
+        hud.tutup.x,
+        hud.tutup.y,
+        hud.tutup.w,
+        hud.tutup.h,
+        2.0,
+        Color::new(0.85, 0.45, 0.40, 1.0),
+    );
     draw_text(
         "×",
-        hud.tutup.x + 6.0,
-        hud.tutup.y + 21.0,
-        22.0,
-        Color::new(0.9, 0.7, 0.6, 1.0),
+        hud.tutup.x + hud.tutup.w / 2.0 - 6.0,
+        hud.tutup.y + hud.tutup.h - 12.0,
+        24.0,
+        Color::new(0.95, 0.85, 0.80, 1.0),
     );
     // Status distrik/koneksi/online di kanan saluran.
     let status_koneksi = match mv.status() {
@@ -1499,30 +1584,48 @@ pub fn gambar_metaverse(
     draw_text(
         &status,
         hud.saluan.x + hud.saluan.w + 10.0,
-        hud.saluan.y + 18.0,
+        hud.saluan.y + hud.saluan.h - 13.0,
         14.0,
         Color::new(0.75, 0.85, 0.75, 1.0),
     );
 
     // Frasa cepat (utama untuk sentuh; desktop juga bisa diklik).
     for (i, r) in hud.frasa.iter().enumerate() {
-        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.12, 0.18, 0.14, 1.0));
+        let ditekan = tombol_ditekan(*r);
+        draw_rectangle(
+            r.x + if ditekan { 1.0 } else { 0.0 },
+            r.y + if ditekan { 1.0 } else { 0.0 },
+            r.w,
+            r.h,
+            if ditekan {
+                Color::new(0.06, 0.10, 0.07, 1.0)
+            } else {
+                Color::new(0.12, 0.18, 0.14, 1.0)
+            },
+        );
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 1.0, Color::new(0.30, 0.45, 0.30, 1.0));
         let label = potong(FRASA[i], 16);
         draw_text(
             &label,
             r.x + 6.0,
-            r.y + r.h - 6.0,
-            13.0,
+            r.y + r.h - 12.0,
+            14.0,
             Color::new(0.85, 0.95, 0.85, 1.0),
         );
     }
 
-    // Riwayat chat (5 baris terakhir).
+    // Riwayat chat (terakhir; landscape pendek 3 baris).
     let mut tampil: Vec<&ChatBaris> = mv
         .chat_baris
         .iter()
         .rev()
-        .take(if mode_sentuh { 4 } else { 5 })
+        .take(if mode_sentuh && tinggi < 480.0 {
+            3
+        } else if mode_sentuh {
+            4
+        } else {
+            5
+        })
         .collect();
     tampil.reverse();
     let lebar_log = if hud.online.is_empty() {
@@ -1530,10 +1633,11 @@ pub fn gambar_metaverse(
     } else {
         hud.panel.w - 172.0
     };
-    let mut y = hud.panel.y + 78.0;
+    let y_awal = hud.frasa[0].y + hud.frasa[0].h + 12.0;
+    let mut y = y_awal;
     if tampil.is_empty() {
         draw_text(
-            "Belum ada pesan. Saluran: Tab, kirim: Enter.",
+            "Belum ada pesan. Ketuk saluran untuk ganti, tulis lalu KIRIM.",
             hud.panel.x + 10.0,
             y,
             14.0,
@@ -1573,77 +1677,114 @@ pub fn gambar_metaverse(
         draw_text(&teks, hud.panel.x + 6.0, sy, 14.0, warna_kanal("sistem"));
     }
 
-    // Kotak input + tombol kirim.
-    draw_rectangle(
-        hud.kotak.x,
-        hud.kotak.y,
-        hud.kotak.w,
-        hud.kotak.h,
-        Color::new(0.1, 0.14, 0.12, 1.0),
-    );
-    draw_rectangle_lines(
-        hud.kotak.x,
-        hud.kotak.y,
-        hud.kotak.w,
-        hud.kotak.h,
-        1.0,
-        Color::new(0.4, 0.6, 0.4, 1.0),
-    );
-    let isi = if mv.chat_kotak.is_empty() {
-        "Tulis pesan…".to_owned()
-    } else {
-        mv.chat_kotak.clone()
-    };
-    let warna_isi = if mv.chat_kotak.is_empty() {
-        Color::new(0.55, 0.62, 0.55, 1.0)
-    } else {
-        Color::new(0.95, 0.98, 0.95, 1.0)
-    };
-    let isi_terbatas = potong(&isi, 64);
-    draw_text(
-        &isi_terbatas,
-        hud.kotak.x + 8.0,
-        hud.kotak.y + 20.0,
-        15.0,
-        warna_isi,
-    );
-    if (waktu * 2.0) % 2.0 < 1.0 {
-        let uk = measure_text(&isi_terbatas, None, 15, 1.0);
+    // Kotak input + tombol kirim. Di HP (sentuh) mod wasm, bilah
+    // HTML (#ew-chat) menggantikan kotak ini: input asli + keyboard
+    // virtual tidak tertutup dan tidak menggambar ganda; tombol
+    // KIRIM/SALURAN/TUTUP HTML yang dipakai.
+    let kotak_lewat_html = cfg!(target_arch = "wasm32") && mode_sentuh;
+    if !kotak_lewat_html {
+        draw_rectangle(
+            hud.kotak.x,
+            hud.kotak.y,
+            hud.kotak.w,
+            hud.kotak.h,
+            Color::new(0.1, 0.14, 0.12, 1.0),
+        );
+        draw_rectangle_lines(
+            hud.kotak.x,
+            hud.kotak.y,
+            hud.kotak.w,
+            hud.kotak.h,
+            1.0,
+            Color::new(0.4, 0.6, 0.4, 1.0),
+        );
+        let isi = if mv.chat_kotak.is_empty() {
+            "Tulis pesan…".to_owned()
+        } else {
+            mv.chat_kotak.clone()
+        };
+        let warna_isi = if mv.chat_kotak.is_empty() {
+            Color::new(0.55, 0.62, 0.55, 1.0)
+        } else {
+            Color::new(0.95, 0.98, 0.95, 1.0)
+        };
+        let isi_terbatas = potong(&isi, 64);
         draw_text(
-            "_",
-            hud.kotak.x + 10.0 + uk.width,
-            hud.kotak.y + 20.0,
+            &isi_terbatas,
+            hud.kotak.x + 8.0,
+            hud.kotak.y + hud.kotak.h - 13.0,
             15.0,
-            Color::new(0.8, 1.0, 0.8, 1.0),
+            warna_isi,
+        );
+        if (waktu * 2.0) % 2.0 < 1.0 {
+            let uk = measure_text(&isi_terbatas, None, 15, 1.0);
+            draw_text(
+                "_",
+                hud.kotak.x + 10.0 + uk.width,
+                hud.kotak.y + hud.kotak.h - 13.0,
+                15.0,
+                Color::new(0.8, 1.0, 0.8, 1.0),
+            );
+        }
+        // Tombol kirim: nonaktif (abu) bila belum terhubung; memuat
+        // (label …) saat menyambung; ditekan lebih gelap + geser 1 px.
+        let terhubung = mv.status() == Status::Terhubung;
+        let menyambung = mv.status() == Status::Menyambung;
+        let kirim_ditekan = terhubung && tombol_ditekan(hud.kirim);
+        draw_rectangle(
+            hud.kirim.x + if kirim_ditekan { 1.0 } else { 0.0 },
+            hud.kirim.y + if kirim_ditekan { 1.0 } else { 0.0 },
+            hud.kirim.w,
+            hud.kirim.h,
+            if !terhubung {
+                Color::new(0.22, 0.22, 0.22, 1.0)
+            } else if kirim_ditekan {
+                Color::new(0.10, 0.22, 0.11, 1.0)
+            } else {
+                Color::new(0.18, 0.38, 0.2, 1.0)
+            },
+        );
+        draw_rectangle_lines(
+            hud.kirim.x,
+            hud.kirim.y,
+            hud.kirim.w,
+            hud.kirim.h,
+            2.0,
+            if terhubung {
+                Color::new(0.45, 0.72, 0.30, 1.0)
+            } else {
+                Color::new(0.45, 0.45, 0.45, 1.0)
+            },
+        );
+        let label_kirim = if menyambung {
+            "MENYAMBUNG…".to_owned()
+        } else if !terhubung {
+            "OFFLINE".to_owned()
+        } else if mode_sentuh {
+            "KIRIM".to_owned()
+        } else {
+            "KIRIM (Enter)".to_owned()
+        };
+        let uk_kirim = measure_text(&label_kirim, None, 14, 1.0);
+        draw_text(
+            &label_kirim,
+            hud.kirim.x + (hud.kirim.w - uk_kirim.width).max(4.0) / 2.0,
+            hud.kirim.y + hud.kirim.h - 13.0,
+            14.0,
+            if terhubung {
+                Color::new(0.9, 1.0, 0.9, 1.0)
+            } else {
+                Color::new(0.65, 0.65, 0.65, 1.0)
+            },
         );
     }
-    draw_rectangle(
-        hud.kirim.x,
-        hud.kirim.y,
-        hud.kirim.w,
-        hud.kirim.h,
-        Color::new(0.18, 0.38, 0.2, 1.0),
-    );
-    let label_kirim = if mode_sentuh {
-        "KIRIM".to_owned()
-    } else {
-        "KIRIM (Enter)".to_owned()
-    };
-    let uk_kirim = measure_text(&label_kirim, None, 14, 1.0);
-    draw_text(
-        &label_kirim,
-        hud.kirim.x + (hud.kirim.w - uk_kirim.width).max(4.0) / 2.0,
-        hud.kirim.y + 20.0,
-        14.0,
-        Color::new(0.9, 1.0, 0.9, 1.0),
-    );
 
     // Daftar online (ketuk = target bisik).
     if !hud.online.is_empty() {
         draw_text(
             "ONLINE",
             hud.online[0].x,
-            hud.panel.y + 66.0,
+            hud.frasa[0].y + hud.frasa[0].h + 12.0,
             13.0,
             Color::new(0.7, 0.8, 0.7, 1.0),
         );
@@ -1652,21 +1793,34 @@ pub fn gambar_metaverse(
                 continue;
             };
             let aktif = mv.chat_salu == 2 && mv.chat_target.eq_ignore_ascii_case(nama);
-            if aktif {
+            let ditekan = tombol_ditekan(*r);
+            if aktif || ditekan {
                 draw_rectangle(
                     r.x - 2.0,
                     r.y,
                     r.w + 4.0,
                     r.h,
-                    Color::new(0.2, 0.34, 0.22, 1.0),
+                    if ditekan {
+                        Color::new(0.10, 0.18, 0.11, 1.0)
+                    } else {
+                        Color::new(0.2, 0.34, 0.22, 1.0)
+                    },
                 );
             }
+            draw_rectangle_lines(
+                r.x - 2.0,
+                r.y,
+                r.w + 4.0,
+                r.h,
+                1.0,
+                Color::new(0.30, 0.45, 0.30, 1.0),
+            );
             let label = format!("{}{}", if aktif { "▸ " } else { "" }, potong(nama, 14));
             draw_text(
                 &label,
                 r.x,
-                r.y + 14.0,
-                13.0,
+                r.y + r.h - 12.0,
+                14.0,
                 if aktif {
                     Color::new(0.7, 1.0, 0.7, 1.0)
                 } else {
@@ -1830,5 +1984,61 @@ mod uji {
         assert_eq!(mv.ambil_hadiah(), None);
         mv.terapkan("N|sukses|Hadiah tidak valid.|100");
         assert_eq!(mv.ambil_hadiah(), None);
+    }
+
+    #[test]
+    fn chat_tombol_sentuh_min_44px_dan_tidak_tumpang_tindih() {
+        // Samsung landscape 800x360 + portrait 360x640 + desktop.
+        for (lebar, tinggi, sentuh) in [
+            (800.0, 360.0, true),
+            (360.0, 640.0, true),
+            (1280.0, 720.0, false),
+        ] {
+            let hud = rect_hud_chat(lebar, tinggi, sentuh);
+            if sentuh {
+                for r in [
+                    hud.tombol, hud.saluan, hud.tutup, hud.kotak, hud.kirim, hud.gabung,
+                ] {
+                    assert!(
+                        r.h >= SENTUH_MIN_CHAT - 0.01,
+                        "tombol chat {r:?} di {lebar}x{tinggi} lebih kecil dari 44px"
+                    );
+                }
+                for r in hud.frasa {
+                    assert!(r.h >= SENTUH_MIN_CHAT - 0.01, "frasa {r:?} terlalu kecil");
+                }
+                for r in &hud.online {
+                    assert!(r.h >= SENTUH_MIN_CHAT - 0.01, "online {r:?} terlalu kecil");
+                }
+            }
+            // Panel di dalam layar.
+            assert!(hud.panel.x >= 0.0 && hud.panel.y >= 0.0);
+            assert!(hud.panel.x + hud.panel.w <= lebar + 0.01);
+            assert!(hud.panel.y + hud.panel.h <= tinggi + 0.01);
+            // Tombol CHAT di atas zona joystick (hanya mode sentuh;
+            // joystick di tinggi-68 jari ~48, atasnya ~tinggi-116).
+            if sentuh {
+                assert!(
+                    hud.tombol.y + hud.tombol.h <= tinggi - 100.0 + 0.01,
+                    "tombol CHAT menumpuk joystick di {lebar}x{tinggi}: {:?}",
+                    hud.tombol
+                );
+            }
+            // Kirim di dalam panel, kotak dan kirim tidak tumpang tindih.
+            assert!(hud.kotak.x + hud.kotak.w <= hud.kirim.x + 0.01);
+            assert!(hud.kirim.x + hud.kirim.w <= hud.panel.x + hud.panel.w + 0.01);
+        }
+    }
+
+    #[test]
+    fn chat_salu_global_distrik_bisik_berurutan() {
+        let mut mv = Metaverse::baru();
+        assert_eq!(mv.nama_salu(), "global");
+        mv.chat_salu_next();
+        assert_eq!(mv.nama_salu(), "distrik");
+        mv.chat_salu_next();
+        assert_eq!(mv.nama_salu(), "bisik");
+        mv.chat_salu_next();
+        assert_eq!(mv.nama_salu(), "global");
     }
 }

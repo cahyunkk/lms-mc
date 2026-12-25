@@ -85,15 +85,16 @@ mod skin_lokal;
 mod voxel;
 
 use macroquad::prelude::*;
-#[cfg(not(target_arch = "wasm32"))]
+// Dipakai ANTRE_SUARA (native) dan VOLUME_SUARA (wasm + native).
 use std::sync::atomic::AtomicI32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use voxel::VoxelWorld;
 
-/// Bendera global kualitas rendah agar `gambar_blok` bisa melewati garis
-/// kawat tanpa mengubah semua tanda tangan fungsi gambar. Game berjalan
-/// satu utas (wasm/desktop), jadi `Relaxed` cukup.
-static KUALITAS_RENDAH: AtomicBool = AtomicBool::new(false);
+/// Level kualitas global (0=Rendah, 1=Sedang, 2=Tinggi) agar
+/// `gambar_blok`/`gambar_bayangan` bisa memilih detail tanpa
+/// mengubah semua tanda tangan fungsi gambar. Game berjalan satu
+/// utas (wasm/desktop), jadi `Relaxed` cukup.
+static KUALITAS_LEVEL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
 /// Opacity tombol sentuh (persen) dari pengaturan kontrol.
 static ALPHA_TOMBOL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(82);
 /// Apakah pengguna sudah pernah ditanya soal asset Minecraft lokal
@@ -228,8 +229,12 @@ fn gambar_sembilan_iris(tekstur: &Texture2D, rect: Rect, warna: Color) {
     }
 }
 
-fn kualitas_rendah() -> bool {
-    KUALITAS_RENDAH.load(Ordering::Relaxed)
+fn kualitas_level() -> u8 {
+    KUALITAS_LEVEL.load(Ordering::Relaxed)
+}
+
+fn terapkan_level_kualitas(k: Kualitas) {
+    KUALITAS_LEVEL.store(k.level(), Ordering::Relaxed);
 }
 
 const WARNA_RUMPUT: Color = Color::new(0.36, 0.61, 0.18, 1.0);
@@ -289,8 +294,8 @@ extern "C" {
         inv4: i32,
     );
     /// SFX/musik prosedural: jenis 0=klik 1=sukses 2=koin 3=gagal 4=pintu
-    /// 99=atur mute saja. `bisu` 1 = mute.
-    fn ew_suara(jenis: i32, bisu: i32);
+    /// 99=atur mute saja. `bisu` 1 = mute, `volume` 0-100.
+    fn ew_suara(jenis: i32, bisu: i32, volume: i32);
     /// Kode komponen avatar awal: bagian 0=warna 1=aksesori 2=topi.
     /// JS mem-parse query `?avatar=` (menang) atau localStorage dengan
     /// whitelist; nilai tak dikenal dikembalikan sebagai kode bawaan 0,
@@ -313,6 +318,9 @@ extern "C" {
         joystick_kiri: i32,
         kunci_mouse: i32,
         asset_ditanya: i32,
+        volume: i32,
+        kualitas_otomatis: i32,
+        tampil_fps: i32,
     );
     /// Pointer lock (mouse look PC): minta/lepas/status + delta mentah
     /// terakumulasi yang dikonsumsi tiap frame (persepuluh piksel).
@@ -367,6 +375,25 @@ extern "C" {
         knob_y: i32,
         panel: i32,
     );
+    /// Bar chat HTML HP (keyboard virtual): tampil/sembunyi,
+    /// baca nilai input, tulis nilai, bersihkan, dan bendera
+    /// kirim/saluran/tutup dari tombol HTML (sekali pakai).
+    fn ew_chat_tampil(aktif: i32);
+    fn ew_chat_panjang() -> i32;
+    fn ew_chat_salin(tujuan: i32, offset: i32, panjang: i32) -> i32;
+    fn ew_chat_bersih();
+    fn ew_chat_kirim_flag() -> i32;
+    fn ew_chat_salu_flag() -> i32;
+    fn ew_chat_tutup_flag() -> i32;
+    /// Rust -> JS: tulis label saluran (GLOBAL/DISTRIK/BISIK) ke tombol
+    /// HTML agar sinkron dengan state chat Rust (satu sumber kebenaran).
+    fn ew_chat_saluan(teks: i32, panjang: i32);
+    /// Rust -> JS: nonaktifkan tombol KIRIM HTML bila tidak terhubung
+    /// (abu + disabled) dan aktifkan kembali saat tersambung.
+    fn ew_chat_kirim_aktif(aktif: i32);
+    /// Kembali ke Dashboard LMS (web: postMessage ke induk;
+    /// EXE: pesan status di game).
+    fn ew_kembali_dashboard();
 }
 
 /// Kode misi dari query `?misi=<slug>`: 1/2/3, atau 0 untuk mode bebas.
@@ -604,15 +631,21 @@ fn muat_field(indeks: i32) -> i32 {
 #[cfg(not(target_arch = "wasm32"))]
 static ANTRE_SUARA: AtomicI32 = AtomicI32::new(-1);
 
+/// Volume suara global 0-100 (prosedural, bukan asset). Diatur dari
+/// pengaturan; dibaca `mainkan_suara` agar semua pemanggil lama
+/// otomatis memakai volume terbaru tanpa mengubah tanda tangan.
+static VOLUME_SUARA: AtomicI32 = AtomicI32::new(80);
+
 fn mainkan_suara(jenis: i32, bisu: bool) {
+    let volume = VOLUME_SUARA.load(Ordering::Relaxed).clamp(0, 100);
     #[cfg(target_arch = "wasm32")]
     {
-        // SAFETY: fungsi JS menerima dua i32 dan memainkan nada WebAudio.
-        unsafe { ew_suara(jenis, i32::from(bisu)) }
+        // SAFETY: fungsi JS menerima tiga i32 dan memainkan nada WebAudio.
+        unsafe { ew_suara(jenis, i32::from(bisu), volume) }
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if !bisu {
+        if !bisu && volume > 0 {
             ANTRE_SUARA.store(jenis, Ordering::Relaxed);
         }
     }
@@ -1068,9 +1101,14 @@ fn skin_avatar_aktif<'a>(
 
 // --- Kualitas grafis & jarak render ---
 
+/// Kualitas grafis tiga tingkat (Rendah/Sedang/Tinggi) untuk HP
+/// seperti Samsung SM-A155F: Rendah menghemat draw call & partikel,
+/// Sedang seimbang, Tinggi penuh. Mode Otomatis memilih dari FPS
+/// awal; mode Manual memakai pilihan pemain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kualitas {
     Rendah,
+    Sedang,
     Tinggi,
 }
 
@@ -1078,21 +1116,54 @@ impl Kualitas {
     fn label(self) -> &'static str {
         match self {
             Kualitas::Rendah => "RENDAH",
+            Kualitas::Sedang => "SEDANG",
             Kualitas::Tinggi => "TINGGI",
         }
     }
-    fn lawan(self) -> Self {
+    fn berikutnya(self) -> Self {
         match self {
-            Kualitas::Rendah => Kualitas::Tinggi,
+            Kualitas::Rendah => Kualitas::Sedang,
+            Kualitas::Sedang => Kualitas::Tinggi,
             Kualitas::Tinggi => Kualitas::Rendah,
         }
     }
     /// Keputusan otomatis dari FPS awal terukur.
     fn dari_fps(fps: f32) -> Self {
-        if fps < 45.0 {
+        if fps < 30.0 {
             Kualitas::Rendah
+        } else if fps < 50.0 {
+            Kualitas::Sedang
         } else {
             Kualitas::Tinggi
+        }
+    }
+    /// Kode simpan: 0=Rendah, 1=Sedang, 2=Tinggi.
+    /// Simpanan lama 1 (=Tinggi lama) terbaca sebagai Sedang;
+    /// pemain dapat menaikkan manual ke Tinggi di MENU.
+    fn kode(self) -> i32 {
+        match self {
+            Kualitas::Rendah => 0,
+            Kualitas::Sedang => 1,
+            Kualitas::Tinggi => 2,
+        }
+    }
+    fn dari_kode(kode: i32) -> Self {
+        match kode {
+            0 => Kualitas::Rendah,
+            2 => Kualitas::Tinggi,
+            _ => Kualitas::Sedang,
+        }
+    }
+    /// Level numerik 0/1/2 untuk bendera global & profil.
+    fn level(self) -> u8 {
+        self.kode() as u8
+    }
+    /// Batas NPC/avatar yang digambar per frame (terdekat dulu).
+    fn npc_maks(self) -> usize {
+        match self {
+            Kualitas::Rendah => 10,
+            Kualitas::Sedang => 20,
+            Kualitas::Tinggi => 64,
         }
     }
 }
@@ -1240,7 +1311,13 @@ fn dekati_vektor(kini: Vec3, target: Vec3, laju_maks: f32) -> Vec3 {
 struct Pengaturan {
     jarak: JarakRender,
     kualitas: Kualitas,
+    /// Mode kualitas: true=Otomatis (dari FPS), false=Manual.
+    kualitas_otomatis: bool,
     bisu: bool,
+    /// Volume suara 0-100 (prosedural, bukan asset).
+    volume: i32,
+    /// Tampilkan FPS di HUD debug/menu.
+    tampil_fps: bool,
     orang_pertama: bool,
     /// Asset: false=bawaan orisinal, true=Minecraft lokal milik pengguna.
     asset_minecraft: bool,
@@ -1255,14 +1332,16 @@ fn muat_pengaturan() -> Pengaturan {
         // SAFETY: fungsi JS membaca localStorage.
         unsafe {
             let jarak = ew_muat_pengaturan(0);
+            let vol = ew_muat_pengaturan(13);
             Pengaturan {
                 jarak: JarakRender::dari_kode(jarak),
-                kualitas: if ew_muat_pengaturan(1) == 0 {
-                    Kualitas::Rendah
-                } else {
-                    Kualitas::Tinggi
-                },
+                kualitas: Kualitas::dari_kode(ew_muat_pengaturan(1)),
+                // Belum pernah menyimpan (jarak == -99999): bawaan OTOMATIS
+                // agar HP lemah langsung turun kualitas dari FPS terukur.
+                kualitas_otomatis: ew_muat_pengaturan(14) != 0 || jarak == -99999,
                 bisu: ew_muat_pengaturan(2) == 1,
+                volume: if (0..=100).contains(&vol) { vol } else { 80 },
+                tampil_fps: ew_muat_pengaturan(15) == 1,
                 orang_pertama: ew_muat_pengaturan(3) == 1,
                 asset_minecraft: ew_muat_pengaturan(4) == 1,
                 asset_ditanya: ew_muat_pengaturan(12) == 1,
@@ -1282,14 +1361,15 @@ fn muat_pengaturan() -> Pengaturan {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let jarak = nilai_simpanan_native("atur_jarak");
+        let vol = nilai_simpanan_native("atur_volume");
         Pengaturan {
             jarak: JarakRender::dari_kode(jarak),
-            kualitas: if nilai_simpanan_native("atur_kualitas") == 0 {
-                Kualitas::Rendah
-            } else {
-                Kualitas::Tinggi
-            },
+            kualitas: Kualitas::dari_kode(nilai_simpanan_native("atur_kualitas")),
+            kualitas_otomatis: nilai_simpanan_native("atur_kualitas_otomatis") != 0
+                || jarak == -99999,
             bisu: nilai_simpanan_native("atur_bisu") == 1,
+            volume: if (0..=100).contains(&vol) { vol } else { 80 },
+            tampil_fps: nilai_simpanan_native("atur_tampil_fps") == 1,
             orang_pertama: nilai_simpanan_native("atur_orang_pertama") == 1,
             asset_minecraft: nilai_simpanan_native("atur_asset") == 1,
             asset_ditanya: nilai_simpanan_native("atur_asset_ditanya") == 1,
@@ -1314,7 +1394,7 @@ fn simpan_pengaturan(p: Pengaturan) {
         unsafe {
             ew_simpan_pengaturan(
                 p.jarak.kode(),
-                i32::from(p.kualitas == Kualitas::Tinggi),
+                p.kualitas.kode(),
                 i32::from(p.bisu),
                 i32::from(p.orang_pertama),
                 i32::from(p.asset_minecraft),
@@ -1326,14 +1406,20 @@ fn simpan_pengaturan(p: Pengaturan) {
                 i32::from(p.kontrol.joystick_kiri),
                 i32::from(p.kontrol.kunci_mouse),
                 i32::from(p.asset_ditanya),
+                p.volume.clamp(0, 100),
+                i32::from(p.kualitas_otomatis),
+                i32::from(p.tampil_fps),
             )
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
     tulis_simpanan_native(&[
         ("atur_jarak", p.jarak.kode()),
-        ("atur_kualitas", i32::from(p.kualitas == Kualitas::Tinggi)),
+        ("atur_kualitas", p.kualitas.kode()),
+        ("atur_kualitas_otomatis", i32::from(p.kualitas_otomatis)),
         ("atur_bisu", i32::from(p.bisu)),
+        ("atur_volume", p.volume.clamp(0, 100)),
+        ("atur_tampil_fps", i32::from(p.tampil_fps)),
         ("atur_orang_pertama", i32::from(p.orang_pertama)),
         ("atur_asset", i32::from(p.asset_minecraft)),
         ("atur_sens_mouse", p.kontrol.sens_mouse),
@@ -2237,12 +2323,12 @@ fn gambar_teks_dua_baris(teks: &str, x: f32, y: f32, lebar_maks: f32, warna: Col
 }
 
 /// Bayangan kontak blob berlapis (lembut, bergeser menjauhi matahari).
+/// Rendah 1 lapis, Sedang 2 lapis, Tinggi 3 lapis.
 fn gambar_bayangan(posisi: Vec3, jari: f32) {
-    // Kualitas Rendah: satu lapis saja.
-    let lapis: &[(f32, f32)] = if kualitas_rendah() {
-        &[(1.05, 0.20)]
-    } else {
-        &[(1.45, 0.10), (1.12, 0.14), (0.82, 0.20)]
+    let lapis: &[(f32, f32)] = match kualitas_level() {
+        0 => &[(1.05, 0.20)],
+        1 => &[(1.25, 0.14), (0.95, 0.20)],
+        _ => &[(1.45, 0.10), (1.12, 0.14), (0.82, 0.20)],
     };
     for &(skala, alpha) in lapis {
         draw_cube(
@@ -2947,7 +3033,13 @@ fn gambar_pratinjau_avatar(tengah_x: f32, dasar_y: f32, skala: f32, avatar: Avat
 /// (Pohon, bunga, lampu jalan kini blok sungguhan di dunia voxel.)
 fn gambar_langit(pemain: Vec3, rendah: bool, waktu: f32) {
     // Kubah langit: cincin segmen dengan warna per ketinggian.
-    let segmen = if rendah { 14 } else { 22 };
+    // Rendah 12, Sedang 18, Tinggi 22 segmen (hemat vertex di HP).
+    let segmen = match kualitas_level() {
+        0 => 12,
+        1 => 18,
+        _ => 22,
+    };
+    let _ = rendah;
     let tingkat: [(f32, f32, [u8; 4]); 5] = [
         (-8.0, 96.0, [214, 230, 240, 255]),
         (3.0, 96.0, [178, 212, 236, 255]),
@@ -2989,17 +3081,27 @@ fn gambar_langit(pemain: Vec3, rendah: bool, waktu: f32) {
     });
 
     // Matahari voxel timur laut dengan pendaran berlapis.
+    // Rendah 1 lapis, Sedang 2 lapis, Tinggi 3 lapis.
     let matahari = vec3(pemain.x + 52.0, 36.0, pemain.z - 62.0);
-    for (ukuran, alpha) in [(13.0f32, 0.16f32), (10.0, 0.28), (7.5, 1.0)] {
+    let lapis_matahari: &[(f32, f32)] = match kualitas_level() {
+        0 => &[(7.5, 1.0)],
+        1 => &[(10.0, 0.28), (7.5, 1.0)],
+        _ => &[(13.0, 0.16), (10.0, 0.28), (7.5, 1.0)],
+    };
+    for (ukuran, alpha) in lapis_matahari {
         draw_cube(
             matahari,
-            vec3(ukuran, ukuran, 0.5),
+            vec3(*ukuran, *ukuran, 0.5),
             None,
-            Color::new(1.0, 0.93, 0.62, alpha),
+            Color::new(1.0, 0.93, 0.62, *alpha),
         );
     }
     // Awan balok berlapis: alas abu tipis + gumpalan putih, melayang.
-    let jumlah_awan = if rendah { 6 } else { 13 };
+    let jumlah_awan = match kualitas_level() {
+        0 => 4,
+        1 => 9,
+        _ => 13,
+    };
     for i in 0..jumlah_awan {
         let geser = (waktu * 0.55 + i as f32 * 19.0) % 150.0 - 75.0;
         let x = pemain.x + geser;
@@ -3027,11 +3129,14 @@ fn gambar_langit(pemain: Vec3, rendah: bool, waktu: f32) {
             putih,
         );
     }
-    if rendah {
-        return;
-    }
-    // Burung kecil berputar jauh di atas plaza.
-    for i in 0..5 {
+    // Burung kecil berputar jauh di atas plaza (partikel hidup).
+    // Rendah 0, Sedang 3, Tinggi 5.
+    let jumlah_burung = match kualitas_level() {
+        0 => 0,
+        1 => 3,
+        _ => 5,
+    };
+    for i in 0..jumlah_burung {
         let sudut = waktu * 0.14 + i as f32 * 1.26;
         let bx = pemain.x + sudut.cos() * (20.0 + i as f32 * 3.0);
         let bz = pemain.z + sudut.sin() * (20.0 + i as f32 * 3.0) - 8.0;
@@ -3660,35 +3765,54 @@ fn rect_minimap(lebar: f32, tinggi: f32, mode_sentuh: bool) -> Option<Rect> {
 
 struct LayoutMenu {
     rect: Rect,
-    tombol: [Rect; 15],
+    tombol: [Rect; 17],
     tutup: Rect,
 }
 
+/// Menu game layar penuh: rect menutupi seluruh layar (bukan panel
+/// kecil di tengah), tombol >= 44 px di HP, kolom menyesuaikan
+/// orientasi. Lanskap pendek (tinggi < 480) memakai 4 kolom agar
+/// 17 tombol tetap >= 44 px tanpa meluber; lanskap lebar tinggi
+/// memakai 3 kolom; portrait/sempit 2 kolom. Menu tidak
+/// menggerakkan karakter: dt dibekukan + joystick dibersihkan
+/// saat panel terbuka (lihat loop utama).
 fn layout_menu(lebar: f32, tinggi: f32) -> LayoutMenu {
-    let w = (lebar - 16.0).min(640.0);
-    let h = (tinggi - 16.0).min(700.0);
-    let x = (lebar - w) / 2.0;
-    let y = (tinggi - h) / 2.0;
-    // Layar pendek (HP landscape): dua kolom agar 11 tombol tetap
-    // cukup besar untuk disentuh dan tidak meluber keluar panel.
-    let kolom = if h < 560.0 && w >= 440.0 { 2 } else { 1 };
-    let baris = 15usize.div_ceil(kolom);
-    let lebar_tombol = (w - 36.0 - (kolom - 1) as f32 * 10.0) / kolom as f32;
-    let tinggi_baris = (h - 118.0) / baris as f32;
-    let mut tombol = [Rect::default(); 15];
+    let rect = Rect::new(0.0, 0.0, lebar, tinggi);
+    let atas = if tinggi < 400.0 { 46.0 } else { 66.0 };
+    let kolom = if tinggi < 480.0 {
+        if lebar >= 560.0 {
+            4
+        } else {
+            2
+        }
+    } else if lebar >= tinggi && lebar >= 700.0 {
+        3
+    } else {
+        2
+    };
+    let baris = 17usize.div_ceil(kolom);
+    let lebar_tombol = (lebar - 36.0 - (kolom - 1) as f32 * 10.0) / kolom as f32;
+    // Di layar tinggi (PC), grid tidak meluber ke seluruh layar:
+    // baris dibatasi 96 px dan grid di-center vertikal agar rapi.
+    let tersedia = tinggi - atas - 12.0;
+    let tinggi_baris = (tersedia / baris as f32).min(96.0);
+    let h_tombol = (tinggi_baris - 5.0).clamp(44.0, 64.0);
+    let tinggi_grid = baris as f32 * tinggi_baris;
+    let y_awal = atas + (tersedia - tinggi_grid).max(0.0) * 0.5;
+    let mut tombol = [Rect::default(); 17];
     for (i, rect) in tombol.iter_mut().enumerate() {
         let (kol, bar) = (i % kolom, i / kolom);
         *rect = Rect::new(
-            x + 18.0 + kol as f32 * (lebar_tombol + 10.0),
-            y + 74.0 + bar as f32 * tinggi_baris,
+            18.0 + kol as f32 * (lebar_tombol + 10.0),
+            y_awal + bar as f32 * tinggi_baris,
             lebar_tombol,
-            (tinggi_baris - 7.0).max(24.0),
+            h_tombol,
         );
     }
     LayoutMenu {
-        rect: Rect::new(x, y, w, h),
+        rect,
         tombol,
-        tutup: Rect::new(x + w - 52.0, y + 8.0, 42.0, 36.0),
+        tutup: Rect::new(lebar - 60.0, 8.0, 48.0, 44.0),
     }
 }
 
@@ -3763,10 +3887,24 @@ fn gambar_panel_bulat(rect: Rect, isi: Color, garis: Color) {
     );
 }
 
+/// `true` bila tombol sedang ditekan (mouse ditahan atau jari
+/// sentuh masih menahannya). Dipakai untuk status visual ditekan.
+fn tombol_ditekan(rect: Rect) -> bool {
+    let (mx, my) = mouse_position();
+    if rect.contains(vec2(mx, my)) && is_mouse_button_down(MouseButton::Left) {
+        return true;
+    }
+    touches().iter().any(|t| {
+        rect.contains(t.position) && !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)
+    })
+}
+
 fn gambar_tombol(rect: Rect, label: &str, aktif: bool, warna: Color) {
     let alpha = ALPHA_TOMBOL.load(Ordering::Relaxed) as f32 / 100.0;
     let (mx, my) = mouse_position();
     let hover = rect.contains(vec2(mx, my));
+    let ditekan = aktif && tombol_ditekan(rect);
+    let geser = if ditekan { 1.5 } else { 0.0 };
     let ada_sprite = TEKSTUR_UI.with(|slot| {
         let ui = slot.borrow();
         let tekstur = if !aktif {
@@ -3785,9 +3923,12 @@ fn gambar_tombol(rect: Rect, label: &str, aktif: bool, warna: Color) {
     });
     if !ada_sprite {
         // Button Minecraft bawaan orisinal: abu inventory, bevel
-        // terang/gelap, hover lebih terang, disabled lebih gelap.
+        // terang/gelap, hover lebih terang, ditekan lebih gelap +
+        // bevel terbalik, disabled lebih gelap.
         let dasar = if !aktif {
             Color::new(0.16, 0.16, 0.16, alpha)
+        } else if ditekan {
+            Color::new(0.22, 0.26, 0.30, alpha)
         } else if hover {
             Color::new(0.38, 0.48, 0.62, alpha)
         } else {
@@ -3801,51 +3942,67 @@ fn gambar_tombol(rect: Rect, label: &str, aktif: bool, warna: Color) {
             Color::new(0.0, 0.0, 0.0, 0.35 * alpha),
         );
         draw_rectangle(
-            rect.x,
-            rect.y,
+            rect.x + geser,
+            rect.y + geser,
             rect.w,
             rect.h,
             Color::new(0.05, 0.05, 0.05, alpha),
         );
         draw_rectangle(
-            rect.x + 2.0,
-            rect.y + 2.0,
+            rect.x + 2.0 + geser,
+            rect.y + 2.0 + geser,
             rect.w - 4.0,
             rect.h - 4.0,
             dasar,
         );
+        // Bevel: normal terang atas/kiri; ditekan terbalik.
+        let (atas, kiri, bawah, kanan) = if ditekan {
+            (
+                Color::new(0.0, 0.0, 0.0, 0.48 * alpha),
+                Color::new(0.0, 0.0, 0.0, 0.48 * alpha),
+                Color::new(1.0, 1.0, 1.0, 0.42 * alpha),
+                Color::new(1.0, 1.0, 1.0, 0.30 * alpha),
+            )
+        } else {
+            (
+                Color::new(1.0, 1.0, 1.0, 0.42 * alpha),
+                Color::new(1.0, 1.0, 1.0, 0.30 * alpha),
+                Color::new(0.0, 0.0, 0.0, 0.48 * alpha),
+                Color::new(0.0, 0.0, 0.0, 0.48 * alpha),
+            )
+        };
         draw_rectangle(
-            rect.x + 2.0,
-            rect.y + 2.0,
+            rect.x + 2.0 + geser,
+            rect.y + 2.0 + geser,
             rect.w - 4.0,
             2.0,
-            Color::new(1.0, 1.0, 1.0, 0.42 * alpha),
+            atas,
         );
         draw_rectangle(
-            rect.x + 2.0,
-            rect.y + 2.0,
+            rect.x + 2.0 + geser,
+            rect.y + 2.0 + geser,
             2.0,
             rect.h - 4.0,
-            Color::new(1.0, 1.0, 1.0, 0.30 * alpha),
+            kiri,
         );
         draw_rectangle(
-            rect.x + 2.0,
-            rect.y + rect.h - 4.0,
+            rect.x + 2.0 + geser,
+            rect.y + rect.h - 4.0 + geser,
             rect.w - 4.0,
             2.0,
-            Color::new(0.0, 0.0, 0.0, 0.48 * alpha),
+            bawah,
         );
         draw_rectangle(
-            rect.x + rect.w - 4.0,
-            rect.y + 2.0,
+            rect.x + rect.w - 4.0 + geser,
+            rect.y + 2.0 + geser,
             2.0,
             rect.h - 4.0,
-            Color::new(0.0, 0.0, 0.0, 0.48 * alpha),
+            kanan,
         );
         if aktif {
             draw_rectangle(
-                rect.x + 5.0,
-                rect.y + 5.0,
+                rect.x + 5.0 + geser,
+                rect.y + 5.0 + geser,
                 3.0,
                 rect.h - 10.0,
                 Color::new(warna.r, warna.g, warna.b, alpha),
@@ -3857,8 +4014,8 @@ fn gambar_tombol(rect: Rect, label: &str, aktif: bool, warna: Color) {
         ukuran -= 1.0;
     }
     let lebar_label = measure_text(label, None, ukuran as u16, 1.0).width;
-    let tx = rect.x + (rect.w - lebar_label) / 2.0 + 3.0;
-    let ty = rect.y + rect.h / 2.0 + ukuran * 0.36;
+    let tx = rect.x + (rect.w - lebar_label) / 2.0 + 3.0 + geser;
+    let ty = rect.y + rect.h / 2.0 + ukuran * 0.36 + geser;
     // Bayangan teks 1px seperti GUI Minecraft.
     draw_text(
         label,
@@ -4927,13 +5084,19 @@ async fn main() {
     // lain di HUD setelah set_default_camera).
     let mut matriks_kamera_dunia = Mat4::IDENTITY;
     let mut kualitas = pengaturan_awal.kualitas;
-    let mut kualitas_manual = pengaturan_awal.ada_simpanan;
-    let mut kualitas_ditentukan = pengaturan_awal.ada_simpanan;
+    let mut kualitas_manual = pengaturan_awal.ada_simpanan && !pengaturan_awal.kualitas_otomatis;
+    let mut kualitas_ditentukan =
+        pengaturan_awal.ada_simpanan && !pengaturan_awal.kualitas_otomatis;
+    let mut kualitas_otomatis = pengaturan_awal.kualitas_otomatis;
     let waktu_mulai = get_time();
     let mut sampel_dt = 0.0_f32;
     let mut sampel_frame = 0_u32;
     let mut fps_tampil = 60.0_f32;
     let mut bisu = pengaturan_awal.bisu;
+    let mut volume = pengaturan_awal.volume;
+    let mut tampil_fps = pengaturan_awal.tampil_fps;
+    VOLUME_SUARA.store(volume, Ordering::Relaxed);
+    terapkan_level_kualitas(kualitas);
     let mut kontrol = pengaturan_awal.kontrol;
     let mut pesan = String::new();
     let mut pesan_sisa = 0.0_f32;
@@ -5176,6 +5339,70 @@ async fn main() {
             }
         }
         // Papan ketik chat: Enter buka/kirim, Esc tutup, Tab saluran.
+        // Di HP (wasm) keyboard virtual HTML dipakai: Rust membaca
+        // nilai input HTML tiap frame (ew_chat_*) dan tombol HTML
+        // kirim/saluran/tutup lewat bendera sekali pakai. Chat tidak
+        // mengunci joystick/kamera: panel chat hanya menggambar di
+        // atas HUD, input gerak tetap jalan (dt tidak dibekukan).
+        #[cfg(target_arch = "wasm32")]
+        {
+            // Di HP (sentuh) pakai bilah chat HTML (input asli) agar
+            // keyboard virtual muncul dan tidak menutupi tombol kirim/
+            // kolom pesan (bilah ikut naik via --ew-kbd/VisualViewport).
+            // Di desktop, bilah HTML disembunyikan; input ditangani
+            // event keyboard canvas. Chat tidak mengunci joystick/kamera:
+            // dt/gerak tidak dibekukan saat panel terbuka.
+            if mode_sentuh {
+                // SAFETY: fungsi JS menampilkan/menyembunyikan bilah.
+                unsafe {
+                    ew_chat_tampil(i32::from(metaverse.chat_terbuka));
+                }
+                if metaverse.chat_terbuka {
+                    // Tombol KIRIM HTML: nonaktif (abu) bila belum terhubung,
+                    // aktif (hijau) saat live. Status "memuat" terlihat dari
+                    // label canvas panel (MENYAMBUNG…).
+                    let terhubung = metaverse.status() == metaverse::Status::Terhubung;
+                    // SAFETY: JS men-set disabled pada tombol HTML.
+                    unsafe { ew_chat_kirim_aktif(i32::from(terhubung)) };
+                    // SAFETY: JS mengembalikan panjang input HTML.
+                    let panjang = unsafe { ew_chat_panjang() };
+                    if panjang >= 0 {
+                        let mut buf = vec![0u8; panjang as usize];
+                        // SAFETY: JS menyalin bytes input ke buffer Rust.
+                        unsafe {
+                            ew_chat_salin(buf.as_mut_ptr() as i32, 0, panjang);
+                        }
+                        metaverse.chat_kotak = String::from_utf8_lossy(&buf).into_owned();
+                    }
+                    // Label saluran HTML selalu sinkron dengan state Rust.
+                    let label_salu =
+                        if metaverse.chat_salu == 2 && !metaverse.chat_target.is_empty() {
+                            let nama: String = metaverse.chat_target.chars().take(12).collect();
+                            format!("[bisik: {nama}]")
+                        } else {
+                            format!("[{}]", metaverse.nama_salu())
+                        };
+                    // SAFETY: JS menulis label ke tombol HTML.
+                    unsafe {
+                        ew_chat_saluan(label_salu.as_ptr() as i32, label_salu.len() as i32);
+                    }
+                    // SAFETY: bendera sekali pakai dari tombol HTML.
+                    if unsafe { ew_chat_kirim_flag() } == 1 {
+                        metaverse.chat_kirim();
+                        unsafe { ew_chat_bersih() };
+                    } else if unsafe { ew_chat_salu_flag() } == 1 {
+                        metaverse.chat_salu_next();
+                    } else if unsafe { ew_chat_tutup_flag() } == 1 {
+                        metaverse.chat_tutup();
+                    }
+                }
+            } else {
+                // SAFETY: fungsi JS menyembunyikan bilah di desktop.
+                unsafe {
+                    ew_chat_tampil(0);
+                }
+            }
+        }
         if metaverse.chat_terbuka {
             for c in get_char_pressed() {
                 metaverse.chat_tambah_karakter(c);
@@ -5202,8 +5429,15 @@ async fn main() {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let jenis = ANTRE_SUARA.swap(-1, Ordering::Relaxed);
-            if !bisu && (0..suara_native.len() as i32).contains(&jenis) {
-                macroquad::audio::play_sound_once(&suara_native[jenis as usize]);
+            let vol = VOLUME_SUARA.load(Ordering::Relaxed).clamp(0, 100) as f32 / 100.0;
+            if !bisu && vol > 0.0 && (0..suara_native.len() as i32).contains(&jenis) {
+                macroquad::audio::play_sound(
+                    &suara_native[jenis as usize],
+                    macroquad::audio::PlaySoundParams {
+                        looped: false,
+                        volume: vol,
+                    },
+                );
             }
         }
 
@@ -5226,6 +5460,7 @@ async fn main() {
                     60.0
                 };
                 kualitas = Kualitas::dari_fps(fps_awal);
+                terapkan_level_kualitas(kualitas);
                 if kualitas == Kualitas::Rendah {
                     pesan = format!(
                         "Kualitas otomatis: RENDAH (FPS awal {}). Ubah di MENU.",
@@ -5235,7 +5470,7 @@ async fn main() {
                 }
             }
         }
-        KUALITAS_RENDAH.store(kualitas == Kualitas::Rendah, Ordering::Relaxed);
+        terapkan_level_kualitas(kualitas);
 
         // Reset misi harian bila hari berganti saat bermain.
         let hari = hari_ini();
@@ -5409,31 +5644,41 @@ async fn main() {
 
         // Chat dunia bersama: tombol/saluan/frasa/daftar online (klik
         // mouse atau tap sentuh; rect sama dengan yang digambar HUD).
+        // Tombol chat tidak menumpuk: urutan cek gabung > tutup >
+        // saluran > kirim > frasa > online > tombol buka, dan rect
+        // rect_hud_chat sudah dibuat tidak tumpang tindih (44px).
         if !klik_terpakai {
             if klik_di(hud_chat.gabung) {
                 metaverse.gabung_kelompok();
+                mainkan_suara(0, bisu);
                 klik_terpakai = true;
             } else if metaverse.chat_terbuka {
                 if klik_di(hud_chat.tutup) {
                     metaverse.chat_tutup();
+                    mainkan_suara(0, bisu);
                     klik_terpakai = true;
                 } else if klik_di(hud_chat.saluan) {
                     metaverse.chat_salu_next();
+                    mainkan_suara(0, bisu);
                     klik_terpakai = true;
                 } else if klik_di(hud_chat.kirim) {
                     metaverse.chat_kirim();
+                    mainkan_suara(0, bisu);
                     klik_terpakai = true;
                 } else if let Some(i) = hud_chat.frasa.iter().position(|r| klik_di(*r)) {
                     metaverse.chat_frasa(metaverse::FRASA[i]);
+                    mainkan_suara(0, bisu);
                     klik_terpakai = true;
                 } else if let Some(i) = hud_chat.online.iter().position(|r| klik_di(*r)) {
                     if let Some(nama) = metaverse.online.get(i).cloned() {
                         metaverse.pilih_target_bisik(&nama);
+                        mainkan_suara(0, bisu);
                     }
                     klik_terpakai = true;
                 }
             } else if klik_di(hud_chat.tombol) {
                 metaverse.chat_buka();
+                mainkan_suara(0, bisu);
                 klik_terpakai = true;
             }
         }
@@ -5454,11 +5699,17 @@ async fn main() {
                            bisu: bool,
                            orang_pertama: bool,
                            asset_minecraft: bool,
-                           kontrol: Kontrol| {
+                           kontrol: Kontrol,
+                           volume: i32,
+                           kualitas_otomatis: bool,
+                           tampil_fps: bool| {
             simpan_pengaturan(Pengaturan {
                 jarak,
                 kualitas,
+                kualitas_otomatis,
                 bisu,
+                volume,
+                tampil_fps,
                 orang_pertama,
                 asset_minecraft,
                 asset_ditanya: ASSET_DITANYA.load(Ordering::Relaxed),
@@ -5494,6 +5745,9 @@ async fn main() {
                             orang_pertama,
                             asset_minecraft,
                             kontrol,
+                            volume,
+                            kualitas_otomatis,
+                            tampil_fps,
                         );
                     }
                     Err(e) => {
@@ -5643,6 +5897,9 @@ async fn main() {
                 orang_pertama,
                 asset_minecraft,
                 kontrol,
+                volume,
+                kualitas_otomatis,
+                tampil_fps,
             );
             pesan = format!(
                 "Jarak render: {} ({} blok). Chunk di sekitar pemain tetap utuh.",
@@ -5665,10 +5922,11 @@ async fn main() {
         if (is_key_pressed(KeyCode::K) && !metaverse.chat_terbuka)
             || (!klik_dalam_panel && klik_di(tombol_kualitas))
         {
-            kualitas = kualitas.lawan();
+            kualitas = kualitas.berikutnya();
             kualitas_manual = true;
             kualitas_ditentukan = true;
-            KUALITAS_RENDAH.store(kualitas == Kualitas::Rendah, Ordering::Relaxed);
+            kualitas_otomatis = false;
+            terapkan_level_kualitas(kualitas);
             simpan_atur(
                 jarak_render,
                 kualitas,
@@ -5676,6 +5934,9 @@ async fn main() {
                 orang_pertama,
                 asset_minecraft,
                 kontrol,
+                volume,
+                kualitas_otomatis,
+                tampil_fps,
             );
             pesan = format!("Kualitas manual: {}.", kualitas.label());
             pesan_sisa = 3.0;
@@ -5692,6 +5953,9 @@ async fn main() {
                 orang_pertama,
                 asset_minecraft,
                 kontrol,
+                volume,
+                kualitas_otomatis,
+                tampil_fps,
             );
             // Jenis 99: perbarui status mute & mulai audio (interaksi pengguna).
             mainkan_suara(99, bisu);
@@ -5751,12 +6015,40 @@ async fn main() {
                 berubah = true;
             }
             if klik_di(layout.tombol[7]) {
+                kualitas_otomatis = !kualitas_otomatis;
+                kualitas_manual = !kualitas_otomatis;
+                kualitas_ditentukan = !kualitas_otomatis;
+                if kualitas_otomatis {
+                    // Terapkan segera dari FPS berjalan (halus).
+                    kualitas = Kualitas::dari_fps(fps_tampil);
+                    terapkan_level_kualitas(kualitas);
+                }
+                berubah = true;
+                pesan = if kualitas_otomatis {
+                    format!("Mode kualitas: OTOMATIS (sekarang {}).", kualitas.label())
+                } else {
+                    format!("Mode kualitas: MANUAL ({}).", kualitas.label())
+                };
+                pesan_sisa = 3.0;
+            }
+            let d_vol = arah(layout.tombol[8]);
+            if d_vol != 0 {
+                volume = (volume + d_vol * 10).clamp(0, 100);
+                VOLUME_SUARA.store(volume, Ordering::Relaxed);
+                berubah = true;
+                mainkan_suara(0, bisu);
+            }
+            if klik_di(layout.tombol[9]) {
+                tampil_fps = !tampil_fps;
+                berubah = true;
+            }
+            if klik_di(layout.tombol[10]) {
                 kontrol = Kontrol::default();
                 berubah = true;
                 pesan = "Kontrol direset ke bawaan.".to_owned();
                 pesan_sisa = 3.0;
             }
-            if klik_di(layout.tombol[8]) || klik_di(layout.tutup) {
+            if klik_di(layout.tombol[11]) || klik_di(layout.tutup) {
                 panel_kontrol = false;
             }
             if berubah {
@@ -5767,6 +6059,9 @@ async fn main() {
                     orang_pertama,
                     asset_minecraft,
                     kontrol,
+                    volume,
+                    kualitas_otomatis,
+                    tampil_fps,
                 );
                 mainkan_suara(0, bisu);
             }
@@ -5809,6 +6104,9 @@ async fn main() {
                     orang_pertama,
                     asset_minecraft,
                     kontrol,
+                    volume,
+                    kualitas_otomatis,
+                    tampil_fps,
                 );
                 klik_terpakai = true;
             } else if klik_di(tombol_bawaan) {
@@ -5827,6 +6125,9 @@ async fn main() {
                     orang_pertama,
                     asset_minecraft,
                     kontrol,
+                    volume,
+                    kualitas_otomatis,
+                    tampil_fps,
                 );
                 klik_terpakai = true;
             }
@@ -5852,13 +6153,17 @@ async fn main() {
                     orang_pertama,
                     asset_minecraft,
                     kontrol,
+                    volume,
+                    kualitas_otomatis,
+                    tampil_fps,
                 );
             }
             if klik_di(layout.tombol[2]) {
-                kualitas = kualitas.lawan();
+                kualitas = kualitas.berikutnya();
                 kualitas_manual = true;
                 kualitas_ditentukan = true;
-                KUALITAS_RENDAH.store(kualitas == Kualitas::Rendah, Ordering::Relaxed);
+                kualitas_otomatis = false;
+                terapkan_level_kualitas(kualitas);
                 simpan_atur(
                     jarak_render,
                     kualitas,
@@ -5866,6 +6171,9 @@ async fn main() {
                     orang_pertama,
                     asset_minecraft,
                     kontrol,
+                    volume,
+                    kualitas_otomatis,
+                    tampil_fps,
                 );
             }
             if klik_di(layout.tombol[3]) {
@@ -5877,6 +6185,9 @@ async fn main() {
                     orang_pertama,
                     asset_minecraft,
                     kontrol,
+                    volume,
+                    kualitas_otomatis,
+                    tampil_fps,
                 );
                 mainkan_suara(99, bisu);
             }
@@ -5890,6 +6201,9 @@ async fn main() {
                     orang_pertama,
                     asset_minecraft,
                     kontrol,
+                    volume,
+                    kualitas_otomatis,
+                    tampil_fps,
                 );
             }
             if klik_di(layout.tombol[5]) {
@@ -5994,6 +6308,9 @@ async fn main() {
                     orang_pertama,
                     asset_minecraft,
                     kontrol,
+                    volume,
+                    kualitas_otomatis,
+                    tampil_fps,
                 );
             }
             if klik_di(layout.tombol[6]) {
@@ -6088,6 +6405,9 @@ async fn main() {
                         orang_pertama,
                         asset_minecraft,
                         kontrol,
+                        volume,
+                        kualitas_otomatis,
+                        tampil_fps,
                     );
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -6145,6 +6465,30 @@ async fn main() {
                 konfirmasi_reset = false;
             }
             if klik_di(layout.tombol[14]) {
+                // CHAT: buka panel chat dari menu (tombol HUD CHAT
+                // juga ada). Menu ditutup, chat dibuka.
+                panel_menu = false;
+                metaverse.chat_terbuka = true;
+                konfirmasi_reset = false;
+            }
+            if klik_di(layout.tombol[15]) {
+                // Kembali ke Dashboard LMS (web/APK): jembatan ke
+                // induk. Di EXE native: KELUAR GAME.
+                #[cfg(target_arch = "wasm32")]
+                {
+                    // SAFETY: JS mengirim pesan ke induk.
+                    unsafe { ew_kembali_dashboard() };
+                    pesan = "Kembali ke Dashboard LMS...".to_owned();
+                    pesan_sisa = 3.0;
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    // EXE native: keluar dari game (progres tersimpan lokal
+                    // di berkas simpanan; saat dibuka lagi data dimuat).
+                    std::process::exit(0);
+                }
+            }
+            if klik_di(layout.tombol[16]) {
                 if konfirmasi_reset {
                     reset_simpanan();
                     eko.reset();
@@ -6160,6 +6504,13 @@ async fn main() {
                     skin_lokal::hapus_cache_skin(&folder_app());
                     jarak_render = JarakRender::Sedang;
                     kualitas = Kualitas::Tinggi;
+                    terapkan_level_kualitas(kualitas);
+                    kualitas_otomatis = false;
+                    kualitas_manual = true;
+                    kualitas_ditentukan = true;
+                    volume = 80;
+                    VOLUME_SUARA.store(80, Ordering::Relaxed);
+                    tampil_fps = false;
                     bisu = false;
                     orang_pertama = false;
                     asset_minecraft = false;
@@ -6184,6 +6535,9 @@ async fn main() {
                         orang_pertama,
                         asset_minecraft,
                         kontrol,
+                        volume,
+                        kualitas_otomatis,
+                        tampil_fps,
                     );
                     konfirmasi_reset = false;
                     panel_menu = false;
@@ -6655,6 +7009,9 @@ async fn main() {
                 orang_pertama,
                 asset_minecraft,
                 kontrol,
+                volume,
+                kualitas_otomatis,
+                tampil_fps,
             );
             pesan = if orang_pertama {
                 "Kamera orang pertama. Klik dunia untuk mouse look, C kembali.".to_owned()
@@ -6669,85 +7026,97 @@ async fn main() {
         let sens_mouse = Kontrol::radian_per_piksel(kontrol.sens_mouse);
         let sens_sentuh = Kontrol::radian_per_piksel(kontrol.sens_sentuh) * 1.25;
         let tanda_y = if kontrol.invert_y { -1.0 } else { 1.0 };
-        if !panel_terbuka_apa_pun {
-            if is_key_down(KeyCode::Q) {
-                sudut_target -= 1.9 * dt;
-            }
-            if is_key_down(KeyCode::E) {
-                sudut_target += 1.9 * dt;
-            }
-            // Zoom halus: roda menggeser target, jarak mengejar.
-            let roda = mouse_wheel().1;
-            if roda != 0.0 && !orang_pertama {
-                jarak_kamera_target = (jarak_kamera_target - roda.signum() * 0.7).clamp(2.0, 8.0);
-            }
-            // Stick kanan gamepad: kamera analog.
-            let pad_kam = kurva_analog(pad_kanan);
-            if pad_kam.length_squared() > 0.0 {
-                sudut_target -= pad_kam.x * 2.6 * dt;
-                pitch_target = (pitch_target + pad_kam.y * 1.9 * dt * tanda_y).clamp(-0.85, 1.30);
-            }
-            let posisi_mouse = vec2(mx, my);
-            let di_tombol = posisi_mouse.distance(joystick_pusat) < joystick_jari + 34.0
-                || interaksi.contains(posisi_mouse)
-                || tombol_usaha.contains(posisi_mouse)
-                || tombol_avatar.contains(posisi_mouse)
-                || tombol_suara.contains(posisi_mouse)
-                || tombol_kualitas.contains(posisi_mouse)
-                || tombol_menu.contains(posisi_mouse)
-                || tombol_peta.contains(posisi_mouse)
-                || tombol_jarak.contains(posisi_mouse)
-                || tombol_lompat.contains(posisi_mouse);
-            if pointer_terkunci {
-                // Mouse look terkunci: delta mentah, tanpa tahan tombol.
-                #[cfg(target_arch = "wasm32")]
-                let delta = pointer_delta_web();
-                #[cfg(not(target_arch = "wasm32"))]
-                let delta = {
-                    let d = mouse_sebelum
-                        .map(|s| posisi_mouse - s)
-                        .unwrap_or(Vec2::ZERO);
-                    mouse_sebelum = Some(posisi_mouse);
-                    d
-                };
-                sudut_target -= delta.x * sens_mouse;
-                pitch_target = (pitch_target + delta.y * sens_mouse * tanda_y).clamp(-0.85, 1.30);
-            } else if kontrol.kunci_mouse
-                && daftar_sentuh.is_empty()
-                && is_mouse_button_pressed(MouseButton::Left)
-                && !di_tombol
-            {
-                // Klik dunia: kunci mouse. Bila browser menolak, drag
-                // di bawah tetap bekerja (status tidak pernah terkunci).
-                pointer_minta();
-                #[cfg(not(target_arch = "wasm32"))]
+        // Chat TIDAK mengunci joystick/kamera: sentuh memakai flag ini
+        // (tanpa chat). Keyboard/gamepad/mouse memakai panel_terbuka_apa_pun
+        // agar mengetik di kanvas desktop tidak menggerakkan karakter.
+        let sentuh_terkunci =
+            panel_terbuka || panel_avatar || panel_peta || panel_menu || panel_bantuan;
+        let posisi_mouse = vec2(mx, my);
+        if !sentuh_terkunci {
+            if !panel_terbuka_apa_pun {
+                if is_key_down(KeyCode::Q) {
+                    sudut_target -= 1.9 * dt;
+                }
+                if is_key_down(KeyCode::E) {
+                    sudut_target += 1.9 * dt;
+                }
+                // Zoom halus: roda menggeser target, jarak mengejar.
+                let roda = mouse_wheel().1;
+                if roda != 0.0 && !orang_pertama {
+                    jarak_kamera_target =
+                        (jarak_kamera_target - roda.signum() * 0.7).clamp(2.0, 8.0);
+                }
+                // Stick kanan gamepad: kamera analog.
+                let pad_kam = kurva_analog(pad_kanan);
+                if pad_kam.length_squared() > 0.0 {
+                    sudut_target -= pad_kam.x * 2.6 * dt;
+                    pitch_target =
+                        (pitch_target + pad_kam.y * 1.9 * dt * tanda_y).clamp(-0.85, 1.30);
+                }
+                let di_tombol = posisi_mouse.distance(joystick_pusat) < joystick_jari + 34.0
+                    || interaksi.contains(posisi_mouse)
+                    || tombol_usaha.contains(posisi_mouse)
+                    || tombol_avatar.contains(posisi_mouse)
+                    || tombol_suara.contains(posisi_mouse)
+                    || tombol_kualitas.contains(posisi_mouse)
+                    || tombol_menu.contains(posisi_mouse)
+                    || tombol_peta.contains(posisi_mouse)
+                    || tombol_jarak.contains(posisi_mouse)
+                    || tombol_lompat.contains(posisi_mouse);
+                if pointer_terkunci {
+                    // Mouse look terkunci: delta mentah, tanpa tahan tombol.
+                    #[cfg(target_arch = "wasm32")]
+                    let delta = pointer_delta_web();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let delta = {
+                        let d = mouse_sebelum
+                            .map(|s| posisi_mouse - s)
+                            .unwrap_or(Vec2::ZERO);
+                        mouse_sebelum = Some(posisi_mouse);
+                        d
+                    };
+                    sudut_target -= delta.x * sens_mouse;
+                    pitch_target =
+                        (pitch_target + delta.y * sens_mouse * tanda_y).clamp(-0.85, 1.30);
+                } else if kontrol.kunci_mouse
+                    && daftar_sentuh.is_empty()
+                    && is_mouse_button_pressed(MouseButton::Left)
+                    && !di_tombol
                 {
-                    pointer_terkunci = true;
-                    mouse_sebelum = Some(posisi_mouse);
-                }
-                pesan = "Mouse look aktif: gerakkan mouse, klik = interaksi, Esc lepas, P menu."
-                    .to_owned();
-                pesan_sisa = 3.0;
-            } else {
-                // Drag look (kanan selalu; kiri bila kunci mati/ditolak).
-                let menekan_mouse = (is_mouse_button_down(MouseButton::Right)
-                    || (!kontrol.kunci_mouse && is_mouse_button_down(MouseButton::Left)))
-                    && daftar_sentuh.is_empty();
-                if menekan_mouse && !di_tombol {
-                    if let Some(sebelum) = mouse_sebelum {
-                        let delta = posisi_mouse - sebelum;
-                        sudut_target -= delta.x * sens_mouse;
-                        pitch_target =
-                            (pitch_target + delta.y * sens_mouse * tanda_y).clamp(-0.85, 1.30);
+                    // Klik dunia: kunci mouse. Bila browser menolak, drag
+                    // di bawah tetap bekerja (status tidak pernah terkunci).
+                    pointer_minta();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        pointer_terkunci = true;
+                        mouse_sebelum = Some(posisi_mouse);
                     }
-                    mouse_sebelum = Some(posisi_mouse);
+                    pesan =
+                        "Mouse look aktif: gerakkan mouse, klik = interaksi, Esc lepas, P menu."
+                            .to_owned();
+                    pesan_sisa = 3.0;
                 } else {
-                    mouse_sebelum = None;
+                    // Drag look (kanan selalu; kiri bila kunci mati/ditolak).
+                    let menekan_mouse = (is_mouse_button_down(MouseButton::Right)
+                        || (!kontrol.kunci_mouse && is_mouse_button_down(MouseButton::Left)))
+                        && daftar_sentuh.is_empty();
+                    if menekan_mouse && !di_tombol {
+                        if let Some(sebelum) = mouse_sebelum {
+                            let delta = posisi_mouse - sebelum;
+                            sudut_target -= delta.x * sens_mouse;
+                            pitch_target =
+                                (pitch_target + delta.y * sens_mouse * tanda_y).clamp(-0.85, 1.30);
+                        }
+                        mouse_sebelum = Some(posisi_mouse);
+                    } else {
+                        mouse_sebelum = None;
+                    }
                 }
             }
-
             // Multi-touch: joystick mengambang di sisi pilihan, kamera
             // di sisi lawan; tombol aksi menerima sentuhan tersendiri.
+            // Dilewati saat panel selain chat terbuka; chat tidak
+            // mengunci joystick/kamera (panel di-exclude dari tap kamera).
             let di_tombol_sentuh = |pos: Vec2| {
                 (mode_sentuh
                     && (hud_mobile.minimap.contains(pos)
@@ -6767,7 +7136,8 @@ async fn main() {
                     || hud_chat.tombol.contains(pos)
                     || hud_chat.gabung.contains(pos)
                     || (metaverse.chat_terbuka
-                        && (hud_chat.tutup.contains(pos)
+                        && (hud_chat.panel.contains(pos)
+                            || hud_chat.tutup.contains(pos)
                             || hud_chat.saluan.contains(pos)
                             || hud_chat.kirim.contains(pos)
                             || hud_chat.kotak.contains(pos)
@@ -7758,11 +8128,20 @@ async fn main() {
                     Some(posisi_npc.y),
                 );
             }
-            // NPC pejalan ambient di sekitar pemain (LOD jarak).
-            for (i, p) in pejalan.iter().enumerate() {
-                if pemain.distance(p.posisi) > jarak_render.radius() + 8.0 {
-                    continue;
-                }
+            // NPC pejalan ambient di sekitar pemain (LOD jarak +
+            // batas jumlah per kualitas: 10/20/64, terdekat dulu).
+            let batas_npc = kualitas.npc_maks();
+            let mut jarak_pejalan: Vec<(usize, f32)> = pejalan
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i, pemain.distance(p.posisi)))
+                .filter(|(_, d)| *d <= jarak_render.radius() + 8.0)
+                .collect();
+            jarak_pejalan
+                .sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+            jarak_pejalan.truncate(batas_npc);
+            for (i, _) in jarak_pejalan {
+                let p = &pejalan[i];
                 let jalan = if p.jeda > 0.0 || pemain.distance(p.posisi) < 2.3 {
                     0.0
                 } else {
@@ -7790,14 +8169,26 @@ async fn main() {
                     _ => jarak_render.radius() + 8.0,
                 };
                 let id_remote: Vec<i64> = metaverse.pemain.keys().copied().collect();
+                let mut remote_jarak: Vec<(i64, Vec3, f32, f32)> =
+                    Vec::with_capacity(id_remote.len());
                 for id in id_remote {
                     let Some(p) = metaverse.pemain.get(&id) else {
                         continue;
                     };
                     let (pos, heading) = metaverse::posisi_remote(p, waktu);
-                    if pemain.distance(pos) > batas_pemain {
+                    let d = pemain.distance(pos);
+                    if d > batas_pemain {
                         continue;
                     }
+                    remote_jarak.push((id, pos, d, heading));
+                }
+                remote_jarak
+                    .sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
+                remote_jarak.truncate(batas_npc);
+                for (id, pos, _, heading) in remote_jarak {
+                    let Some(p) = metaverse.pemain.get(&id) else {
+                        continue;
+                    };
                     let hadap = vec3(heading.sin(), 0.0, heading.cos());
                     let skin_remote =
                         &skin_bawaan[(id.unsigned_abs() as usize) % skin_bawaan.len()];
@@ -7858,6 +8249,20 @@ async fn main() {
 
         // --- HUD: kartu misi ringkas (bukan overlay debug) ---
         set_default_camera();
+        // Debug FPS (pengaturan > FPS: TAMPIL): pojok kanan atas, kecil.
+        if tampil_fps {
+            let teks = format!("FPS {:.0} • {}", fps_tampil, kualitas.label());
+            let uk = measure_text(&teks, None, 16, 1.0);
+            let x = (lebar - uk.width - 18.0).max(8.0);
+            draw_rectangle(
+                x - 6.0,
+                8.0,
+                uk.width + 12.0,
+                24.0,
+                Color::new(0.0, 0.0, 0.0, 0.6),
+            );
+            draw_text(&teks, x, 25.0, 16.0, Color::new(0.7, 1.0, 0.7, 1.0));
+        }
         // Dunia bersama: nama di atas avatar (proyeksi kamera3D) +
         // panel chat/daftar online/pesan sistem.
         metaverse::gambar_metaverse(
@@ -9138,17 +9543,18 @@ async fn main() {
             );
         }
 
-        // --- Menu jeda / pengaturan ---
+        // --- Menu jeda / pengaturan (layar penuh) ---
         if panel_menu {
             let layout = layout_menu(lebar, tinggi);
             let r = layout.rect;
+            let atas = if tinggi < 400.0 { 46.0 } else { 66.0 };
             draw_rectangle(0.0, 0.0, lebar, tinggi, Color::new(0.0, 0.0, 0.0, 0.55));
             gambar_panel_bulat(r, WARNA_PANEL, WARNA_RUMPUT);
             draw_rectangle(
-                r.x + 14.0,
-                r.y + 10.0,
-                r.w - 28.0,
-                38.0,
+                r.x + 10.0,
+                r.y + 8.0,
+                r.w - 20.0,
+                atas - 16.0,
                 Color::new(
                     WARNA_RUMPUT.r * 0.35,
                     WARNA_RUMPUT.g * 0.35,
@@ -9163,9 +9569,9 @@ async fn main() {
                     "MENU - JEDA & PENGATURAN"
                 },
                 r.x + 18.0,
-                r.y + 36.0,
-                24.0,
-                r.w - 90.0,
+                r.y + if tinggi < 400.0 { 30.0 } else { 42.0 },
+                if tinggi < 400.0 { 20.0 } else { 24.0 },
+                r.w - 110.0,
                 WHITE,
             );
             gambar_tombol(layout.tutup, "X", true, WARNA_MERAH);
@@ -9203,6 +9609,17 @@ async fn main() {
                             "DRAG SAJA"
                         }
                     ),
+                    if kualitas_otomatis {
+                        "KUALITAS: OTOMATIS".to_owned()
+                    } else {
+                        format!("KUALITAS: MANUAL ({})", kualitas.label())
+                    },
+                    format!("<  VOLUME: {}%  >", volume),
+                    if tampil_fps {
+                        "FPS: TAMPIL".to_owned()
+                    } else {
+                        "FPS: SEMBUNYI".to_owned()
+                    },
                     "RESET KONTROL KE BAWAAN".to_owned(),
                     "KEMBALI KE MENU".to_owned(),
                 ]
@@ -9214,11 +9631,19 @@ async fn main() {
                         jarak_render.label(),
                         jarak_render.radius() as i32
                     ),
-                    format!("KUALITAS: {}", kualitas.label()),
+                    format!(
+                        "KUALITAS: {} {}",
+                        kualitas.label(),
+                        if kualitas_otomatis {
+                            "(OTOMATIS)"
+                        } else {
+                            "(MANUAL)"
+                        }
+                    ),
                     if bisu {
                         "SUARA: MATI".to_owned()
                     } else {
-                        "SUARA: HIDUP".to_owned()
+                        format!("SUARA: HIDUP (VOL {volume}%)")
                     },
                     if orang_pertama {
                         "KAMERA: ORANG PERTAMA".to_owned()
@@ -9260,6 +9685,11 @@ async fn main() {
                     } else {
                         "AVATAR / SKIN (V)".to_owned()
                     },
+                    "CHAT".to_owned(),
+                    #[cfg(target_arch = "wasm32")]
+                    "KEMBALI KE DASHBOARD LMS".to_owned(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    "KELUAR GAME".to_owned(),
                     if konfirmasi_reset {
                         "YAKIN RESET? KLIK LAGI".to_owned()
                     } else {
@@ -9277,30 +9707,20 @@ async fn main() {
                     true,
                     match i {
                         0 => WARNA_HIJAU_TERANG,
-                        14 => WARNA_MERAH,
+                        15 => WARNA_MERAH,
+                        16 => WARNA_MERAH,
                         5 | 6 => WARNA_UNGU,
                         10 | 11 => WARNA_BERLIAN,
                         9 => WARNA_EMAS,
+                        14 => WARNA_BERLIAN,
                         7 => Color::new(0.95, 0.55, 0.15, 1.0),
                         _ => Color::new(0.25, 0.72, 0.66, 1.0),
                     },
                 );
             }
-            gambar_teks_dua_baris(
-                &status_asset,
-                r.x + 18.0,
-                r.y + r.h - 42.0,
-                r.w - 36.0,
-                WARNA_BERLIAN,
-            );
-            gambar_teks_pas(
-                "Prioritas: assets-lokal/ > Minecraft lokal > bawaan. Semua dibaca lokal di perangkat ini, tidak diunggah/dibagikan.",
-                r.x + 18.0,
-                r.y + r.h - 13.0,
-                13.0,
-                r.w - 36.0,
-                LIGHTGRAY,
-            );
+            // Catatan: menu layar penuh tidak punya ruang footer
+            // terpisah; status asset disampaikan lewat pesan singkat
+            // (toast) saat diubah, dan tombol ASSET tetap terlihat.
         }
 
         // --- Bantuan kontrol ---
@@ -9506,6 +9926,65 @@ mod uji {
         assert!(JarakRender::Dekat.radius() < JarakRender::Sedang.radius());
         assert!(JarakRender::Sedang.radius() < JarakRender::Jauh.radius());
         assert_eq!(JarakRender::dari_kode(99), JarakRender::Sedang);
+    }
+
+    #[test]
+    fn kualitas_dari_fps_dan_kode_simpan() {
+        assert_eq!(Kualitas::dari_fps(24.0), Kualitas::Rendah);
+        assert_eq!(Kualitas::dari_fps(30.0), Kualitas::Sedang);
+        assert_eq!(Kualitas::dari_fps(49.9), Kualitas::Sedang);
+        assert_eq!(Kualitas::dari_fps(50.0), Kualitas::Tinggi);
+        assert_eq!(Kualitas::dari_fps(120.0), Kualitas::Tinggi);
+        assert_eq!(Kualitas::dari_kode(0), Kualitas::Rendah);
+        assert_eq!(Kualitas::dari_kode(2), Kualitas::Tinggi);
+        assert_eq!(Kualitas::dari_kode(1), Kualitas::Sedang);
+        assert_eq!(Kualitas::Sedang.berikutnya(), Kualitas::Tinggi);
+        assert_eq!(Kualitas::Rendah.npc_maks(), 10);
+        assert_eq!(Kualitas::Sedang.npc_maks(), 20);
+        assert_eq!(Kualitas::Tinggi.npc_maks(), 64);
+    }
+
+    #[test]
+    fn layout_menu_layar_penuh_tombol_min_44_tanpa_tumpang_tindih() {
+        let ukuran = [
+            (800.0_f32, 360.0_f32), // HP landscape SM-A155F (CSS px)
+            (360.0, 640.0),         // HP portrait
+            (390.0, 844.0),         // HP portrait lebar
+            (2048.0, 945.0),        // desktop DPR tinggi (CSS px)
+            (1280.0, 720.0),        // PC 1366×768
+            (640.0, 360.0),         // HP landscape sempit
+        ];
+        for (w, h) in ukuran {
+            let l = layout_menu(w, h);
+            assert_eq!(l.rect.x, 0.0);
+            assert_eq!(l.rect.y, 0.0);
+            assert_eq!(l.rect.w, w);
+            assert_eq!(l.rect.h, h);
+            // Tombol isi layar penuh, semua >= 44 px, tidak meluber,
+            // tidak ada yang bertumpuk.
+            for (i, t) in l.tombol.iter().enumerate() {
+                assert!(t.h >= 44.0, "tombol {i} tingginya {} < 44 di {w}x{h}", t.h);
+                assert!(t.w >= 80.0, "tombol {i} terlalu kurus di {w}x{h}: {}", t.w);
+                assert!(
+                    t.x >= 0.0 && t.x + t.w <= w + 0.01,
+                    "tombol {i} meluber X di {w}x{h}"
+                );
+                assert!(
+                    t.y >= 0.0 && t.y + t.h <= h + 0.01,
+                    "tombol {i} meluber Y di {w}x{h}"
+                );
+            }
+            for i in 0..l.tombol.len() {
+                for j in (i + 1)..l.tombol.len() {
+                    let (a, b) = (l.tombol[i], l.tombol[j]);
+                    let tumpuk =
+                        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+                    assert!(!tumpuk, "tombol {i} & {j} tumpang tindih di {w}x{h}");
+                }
+            }
+            // Tombol tutup 48x44 di kanan atas.
+            assert!(l.tutup.w >= 44.0 && l.tutup.h >= 44.0);
+        }
     }
 
     #[test]
@@ -10007,9 +10486,11 @@ mod uji {
 
     #[test]
     fn kualitas_dari_fps_awal() {
-        assert_eq!(Kualitas::dari_fps(30.0), Kualitas::Rendah);
-        assert_eq!(Kualitas::dari_fps(44.9), Kualitas::Rendah);
-        assert_eq!(Kualitas::dari_fps(45.0), Kualitas::Tinggi);
+        // Tiga tingkat (v0.14.x): <30 Rendah, <50 Sedang, sisanya Tinggi.
+        assert_eq!(Kualitas::dari_fps(29.9), Kualitas::Rendah);
+        assert_eq!(Kualitas::dari_fps(30.0), Kualitas::Sedang);
+        assert_eq!(Kualitas::dari_fps(49.9), Kualitas::Sedang);
+        assert_eq!(Kualitas::dari_fps(50.0), Kualitas::Tinggi);
         assert_eq!(Kualitas::dari_fps(60.0), Kualitas::Tinggi);
     }
 }

@@ -2128,40 +2128,100 @@ fn respons_dengan_cookie(state: &AppState, token: &str, tujuan: &str) -> Respons
 
 // ---------- layout & halaman pesan ----------
 
-fn layout(judul: &str, pengguna: Option<&Pengguna>, isi: Markup) -> Html<String> {
+/// Suara klik tombol website (prosedural WebAudio, tanpa asset).
+/// Berlaku untuk semua tombol/tautan; hormati mute/volume game yang
+/// tersimpan di localStorage `ew-pengaturan-v2` (indeks 2=bisu,
+/// 13=volume 0-100 bila ada). Nada pendek 660 Hz, volume rendah,
+/// hanya sekali per klik (tanpa pengulangan).
+const SKRIP_KLIK_TOMBOL: &str = r#"
+(function(){
+  var ctx=null;
+  function atur(){
+    try{
+      var d=JSON.parse(window.localStorage.getItem('ew-pengaturan-v2')||'null');
+      if(d&&typeof d[2]==='number'&&d[2]===1)return{bisu:true,vol:0};
+      var v=(d&&typeof d[13]==='number')?d[13]:80;
+      if(v<0)v=0;if(v>100)v=100;
+      return{bisu:false,vol:v};
+    }catch(e){return{bisu:false,vol:80};}
+  }
+  function klik(){
+    var a=atur();if(a.bisu||a.vol<=0)return;
+    try{
+      if(!ctx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ctx=new AC();}
+      if(ctx.state==='suspended'){ctx.resume();}
+      var o=ctx.createOscillator(),g=ctx.createGain();
+      o.type='square';o.frequency.value=660;
+      var t=ctx.currentTime;
+      g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(0.02+(a.vol/100)*0.06,t+0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001,t+0.09);
+      o.connect(g);g.connect(ctx.destination);
+      o.start(t);o.stop(t+0.12);
+    }catch(e){}
+  }
+  document.addEventListener('click',function(e){
+    var t=e.target;
+    if(t&&t.closest&&t.closest('a,button,summary,input[type="submit"],input[type="button"]')){klik();}
+  },true);
+})();
+"#;
+
+/// Tautan navigasi header dengan tanda aktif yang jelas (warna +
+/// garis bawah emas + aria-current). `kunci` dibandingkan dengan
+/// `aktif` dari pemanggil layout.
+fn tautan_nav(href: &str, label: &str, aktif: &str, kunci: &str) -> Markup {
+    if aktif == kunci {
+        html! {
+            a.aktif href=(href) aria-current="page" { (label) }
+        }
+    } else {
+        html! {
+            a href=(href) { (label) }
+        }
+    }
+}
+
+fn layout(judul: &str, pengguna: Option<&Pengguna>, isi: Markup, aktif: &str) -> Html<String> {
+    let kelas_body = if aktif == "praktik" {
+        "halaman-game"
+    } else {
+        ""
+    };
     let halaman = html! {
         (DOCTYPE)
         html lang="id" {
             head {
                 meta charset="utf-8";
-                meta name="viewport" content="width=device-width, initial-scale=1";
+                meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover";
                 title { (judul) " — Mulai Usaha Samarinda" }
                 meta name="description" content="Platform belajar wirausaha untuk pemula di Samarinda, dengan praktik simulasi Entrepreneur World.";
                 link rel="stylesheet" href="/static/app.css";
             }
-            body {
+            body class=(kelas_body) {
                 header.top {
                     div.wrap.top-in {
                         a.logo href="/" { "MULAI USAHA " span { "SAMARINDA" } }
                         nav.main aria-label="Navigasi utama" {
-                            a href="/kursus" { "Kursus" }
-                            a href="/peringkat" { "Peringkat" }
+                            (tautan_nav("/", "Beranda", aktif, "beranda"))
+                            (tautan_nav("/kursus", "Kursus", aktif, "kursus"))
+                            (tautan_nav("/peringkat", "Peringkat", aktif, "peringkat"))
                             @if let Some(p) = pengguna {
-                                a href="/dashboard" { "Dasbor" }
-                                a href="/praktik" { "Praktik Simulasi" }
-                                a href="/jadwal" { "Jadwal" }
-                                a href="/asisten" { "Asisten Usaha" }
-                                a href="/profil" { "Profil" }
+                                (tautan_nav("/dashboard", "Dasbor", aktif, "dashboard"))
+                                (tautan_nav("/praktik", "Praktik Simulasi", aktif, "praktik"))
+                                (tautan_nav("/jadwal", "Jadwal", aktif, "jadwal"))
+                                (tautan_nav("/asisten", "Asisten Usaha", aktif, "asisten"))
+                                (tautan_nav("/profil", "Profil", aktif, "profil"))
                                 @if p.pengelola() {
-                                    a href="/kelola" { "Kelola" }
+                                    (tautan_nav("/kelola", "Kelola", aktif, "kelola"))
                                 }
                                 form method="post" action="/keluar" {
                                     (input_csrf(p))
                                     button type="submit" aria-label=(format!("Keluar dari akun {}", p.nama)) { "Keluar" }
                                 }
                             } @else {
-                                a href="/masuk" { "Masuk" }
-                                a href="/daftar" { "Daftar" }
+                                (tautan_nav("/masuk", "Masuk", aktif, "masuk"))
+                                (tautan_nav("/daftar", "Daftar", aktif, "daftar"))
                             }
                         }
                     }
@@ -2172,6 +2232,7 @@ fn layout(judul: &str, pengguna: Option<&Pengguna>, isi: Markup) -> Html<String>
                         p { "Mulai Usaha dari Nol di Samarinda — belajar materinya, praktik bisnisnya di Entrepreneur World." }
                     }
                 }
+                script { (PreEscaped(SKRIP_KLIK_TOMBOL)) }
             }
         }
     };
@@ -2194,6 +2255,7 @@ fn pesan_page(
                 p { a.btn.lembut href="/dashboard" { "KE DASBOR" } " " a.btn href="/kursus" { "LIHAT KURSUS" } }
             } }
         },
+        "",
     )
     .into_response();
     *resp.status_mut() = status;
@@ -2271,6 +2333,7 @@ async fn beranda(State(state): State<AppState>, headers: HeaderMap) -> Html<Stri
                 }
             }
         },
+        "beranda",
     )
 }
 
@@ -2295,6 +2358,7 @@ fn halaman_masuk(galat: Option<&str>, tampil_demo: bool) -> Html<String> {
                 }
             } }
         },
+        "masuk",
     )
 }
 
@@ -2395,6 +2459,7 @@ fn halaman_daftar(galat: Option<&str>) -> Html<String> {
                 }
             } }
         },
+        "daftar",
     )
 }
 
@@ -2763,6 +2828,7 @@ async fn dashboard(State(state): State<AppState>, headers: HeaderMap) -> Respons
                 (bagian_notifikasi(&pengguna, &notif))
             } }
         },
+        "dashboard",
     )
     .into_response()
 }
@@ -2827,6 +2893,7 @@ async fn daftar_kursus(State(state): State<AppState>, headers: HeaderMap) -> Htm
                 }
             } }
         },
+        "kursus",
     )
 }
 
@@ -3117,6 +3184,7 @@ async fn detail_kursus(
                 }
             } }
         },
+        "kursus",
     )
     .into_response()
 }
@@ -3494,6 +3562,7 @@ async fn forum_get(
                 }
             } }
         },
+        "kursus",
     )
     .into_response()
 }
@@ -3689,6 +3758,7 @@ async fn kuis_get(
                 script { (PreEscaped(skrip)) }
             } }
         },
+        "kursus",
     )
     .into_response()
 }
@@ -3843,6 +3913,7 @@ async fn kuis_post(
                 }
             } }
         },
+        "kursus",
     )
     .into_response()
 }
@@ -3942,6 +4013,7 @@ async fn kuis_hasil(
                 }
             } }
         },
+        "kursus",
     )
     .into_response()
 }
@@ -3974,6 +4046,74 @@ fn ambil_misi_slug(conn: &Connection, slug: &str) -> Option<Misi> {
     .flatten()
 }
 
+/// Muat data misi/ekonomi untuk halaman Praktik dan Panduan Praktik
+/// (dipakai bersama agar tidak terduplikasi). Mengembalikan misi
+/// terpilih (query), semua misi, id misi selesai milik pengguna, dan
+/// ringkasan ekonomi — atau halaman galat bila slug tidak valid.
+fn data_praktik(
+    state: &AppState,
+    pengguna: &Pengguna,
+    query: &QueryPraktik,
+) -> Result<(Option<Misi>, Vec<Misi>, Vec<i64>, Option<RingkasanEkonomi>), Response> {
+    let db = state.db.lock().unwrap();
+    let pilihan = match &query.misi {
+        Some(slug) => {
+            if !pola_slug_valid(slug) {
+                return Err(pesan_page(
+                    StatusCode::BAD_REQUEST,
+                    "Misi tidak valid",
+                    "Slug misi tidak valid.",
+                    Some(pengguna),
+                ));
+            }
+            match ambil_misi_slug(&db, slug) {
+                Some(m) => Some(m),
+                None => {
+                    return Err(pesan_page(
+                        StatusCode::NOT_FOUND,
+                        "Misi tidak ditemukan",
+                        "Misi yang kamu cari tidak ada.",
+                        Some(pengguna),
+                    ))
+                }
+            }
+        }
+        None => None,
+    };
+    let semua: Vec<Misi> = {
+        let mut stmt = db
+            .prepare(
+                "SELECT id,slug,judul,instruksi,ruangan,hadiah,materi_id FROM misi ORDER BY id",
+            )
+            .unwrap();
+        stmt.query_map([], |r| {
+            Ok(Misi {
+                id: r.get(0)?,
+                slug: r.get(1)?,
+                judul: r.get(2)?,
+                instruksi: r.get(3)?,
+                ruangan: r.get(4)?,
+                hadiah: r.get(5)?,
+                materi_id: r.get(6)?,
+            })
+        })
+        .unwrap()
+        .filter_map(|r| r.ok())
+        .collect()
+    };
+    let selesai: Vec<i64> = {
+        let mut stmt = db
+            .prepare("SELECT misi_id FROM progres_game WHERE pengguna_id=?1")
+            .unwrap();
+        stmt.query_map(params![pengguna.id], |r| r.get(0))
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect()
+    };
+    let ekonomi = ambil_ekonomi(&db, pengguna.id);
+    Ok((pilihan, semua, selesai, ekonomi))
+}
+
 async fn praktik(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -3983,65 +4123,11 @@ async fn praktik(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let (misi_pilihan, semua_misi, selesai_ids, ekonomi) = {
-        let db = state.db.lock().unwrap();
-        let pilihan = match &query.misi {
-            Some(slug) => {
-                if !pola_slug_valid(slug) {
-                    return pesan_page(
-                        StatusCode::BAD_REQUEST,
-                        "Misi tidak valid",
-                        "Slug misi tidak valid.",
-                        Some(&pengguna),
-                    );
-                }
-                match ambil_misi_slug(&db, slug) {
-                    Some(m) => Some(m),
-                    None => {
-                        return pesan_page(
-                            StatusCode::NOT_FOUND,
-                            "Misi tidak ditemukan",
-                            "Misi yang kamu cari tidak ada.",
-                            Some(&pengguna),
-                        )
-                    }
-                }
-            }
-            None => None,
+    let (misi_pilihan, semua_misi, selesai_ids, _ekonomi) =
+        match data_praktik(&state, &pengguna, &query) {
+            Ok(d) => d,
+            Err(r) => return r,
         };
-        let semua: Vec<Misi> = {
-            let mut stmt = db
-                .prepare(
-                    "SELECT id,slug,judul,instruksi,ruangan,hadiah,materi_id FROM misi ORDER BY id",
-                )
-                .unwrap();
-            stmt.query_map([], |r| {
-                Ok(Misi {
-                    id: r.get(0)?,
-                    slug: r.get(1)?,
-                    judul: r.get(2)?,
-                    instruksi: r.get(3)?,
-                    ruangan: r.get(4)?,
-                    hadiah: r.get(5)?,
-                    materi_id: r.get(6)?,
-                })
-            })
-            .unwrap()
-            .filter_map(|r| r.ok())
-            .collect()
-        };
-        let selesai: Vec<i64> = {
-            let mut stmt = db
-                .prepare("SELECT misi_id FROM progres_game WHERE pengguna_id=?1")
-                .unwrap();
-            stmt.query_map(params![pengguna.id], |r| r.get(0))
-                .unwrap()
-                .filter_map(|r| r.ok())
-                .collect()
-        };
-        let ekonomi = ambil_ekonomi(&db, pengguna.id);
-        (pilihan, semua, selesai, ekonomi)
-    };
     // Avatar tervalidasi daftar putih diteruskan ke game:
     // ?avatar=<warna>-<aksesori>-<topi> (mis. hijau-kacamata-topi-anyaman).
     let avatar_param = pengguna.avatar.parameter();
@@ -4072,35 +4158,104 @@ async fn praktik(
         "Praktik Simulasi",
         Some(&pengguna),
         html! {
-            div.praktik-band { div.wrap {
-                span.badge { "ENTREPRENEUR WORLD — RUST WASM" }
-                @if let Some(m) = &misi_pilihan {
-                    h1 { (m.judul) }
-                    p { strong { "Ruangan: " (nama_ruangan_id(&m.ruangan)) } " • Hadiah lencana: " (m.hadiah) " EW Coin" }
-                    p { (m.instruksi) }
-                    @if selesai_ids.contains(&m.id) {
-                        p.sukses role="status" { "Misi ini sudah kamu selesaikan. Lencana tersimpan di dasbor." }
+            div.bilah-game {
+                a.btn.lembut href="/dashboard" { "← DASBOR" }
+                span.judul-game {
+                    "PRAKTIK SIMULASI • "
+                    @if let Some(m) = &misi_pilihan {
+                        (m.judul)
+                    } @else {
+                        "Entrepreneur World"
                     }
-                } @else {
-                    h1 { "Siap praktik, " (pengguna.nama) "?" }
-                    p { "Kelilingi plaza blok, temui NPC, kumpulkan EW Coin, dan selesaikan misi praktik. Gerak dengan WASD/panah atau tombol sentuh, putar kamera dengan Q/E." }
+                    " • " span.aktif-tanda { "AKTIF" }
                 }
-                p.meta {
-                    "Avatarmu: " (pengguna.avatar.ringkasan()) ". "
-                    a href="/profil#avatar" { "Ubah avatar di profil" }
+                div.aksi {
+                    button.btn type="button" id="tombol-layar-penuh" { "LAYAR PENUH" }
+                    a.btn.gelap href=(format!("/praktik/panduan{}",
+                        match &misi_pilihan {
+                            Some(m) => format!("?misi={}", m.slug),
+                            None => String::new(),
+                        }))
+                    {
+                        "PANDUAN"
+                    }
                 }
+            }
+            div.petunjuk-putar role="note" {
+                "Putar HP ke landscape untuk layar game terluas. Di portrait game tetap bisa dimainkan."
+            }
+            div.area-game #area-game {
                 div.bingkai-game {
                     iframe src=(src_game) title="Entrepreneur World, dunia simulasi bisnis 3D"
-                        loading="lazy" allow="fullscreen" {}
+                        loading="lazy" allow="fullscreen" allowfullscreen {}
                 }
-                h2 { "Misi Praktik" }
+            }
+            script { (PreEscaped(SKRIP_JEMBATAN_GAME)) }
+            script { (PreEscaped(SKRIP_LAYAR_PENUH)) }
+        },
+        "praktik",
+    )
+    .into_response()
+}
+
+/// /praktik/panduan — penjelasan misi, panduan kontrol, dan ringkasan
+/// ekonomi di halaman TERPISAH, agar halaman /praktik hanya berisi
+/// game layar penuh (tidak menutupi game, tidak melelahkan di HP).
+async fn praktik_panduan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<QueryPraktik>,
+) -> Response {
+    let pengguna = match wajib_masuk(pengguna_dari_cookie(&state, &headers)) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (misi_pilihan, semua_misi, selesai_ids, ekonomi) =
+        match data_praktik(&state, &pengguna, &query) {
+            Ok(d) => d,
+            Err(r) => return r,
+        };
+    layout(
+        "Panduan Praktik",
+        Some(&pengguna),
+        html! {
+            section { div.wrap {
+                h1 { "Panduan Praktik Simulasi" }
+                p.teks-penjelasan {
+                    "Halaman ini berisi penjelasan misi, panduan kontrol, dan ringkasan ekonomi "
+                    "Entrepreneur World — sengaja dipisah dari layar game agar tidak menutupi arena. "
+                    "Gerak dengan WASD/panah atau joystick sentuh, putar kamera dengan Q/E atau geser "
+                    "sisi lawan joystick, lompat dengan Space/LOMPAT, interaksi dengan F/INTERAKSI. "
+                    "Menu game (MENU/Esc) berisi Lanjut Main, Peta, Avatar, Usaha, Chat, Pengaturan, "
+                    "dan Kembali ke Dashboard LMS."
+                }
+                p { a.btn.lembut href="/praktik" { "← KEMBALI KE GAME" } " " a.btn href="/dashboard" { "DASBOR" } }
+                @if let Some(m) = &misi_pilihan {
+                    div.kartu.putih {
+                        h3 { (m.judul) }
+                        p { strong { "Ruangan: " (nama_ruangan_id(&m.ruangan)) } " • Hadiah lencana: " (m.hadiah) " EW Coin" }
+                        p.teks-penjelasan { (m.instruksi) }
+                        @if selesai_ids.contains(&m.id) {
+                            p.sukses role="status" { "Misi ini sudah kamu selesaikan. Lencana tersimpan di dasbor." }
+                        }
+                        p { a.btn href=(format!("/praktik?misi={}", m.slug)) { "MULAI MISI" } }
+                    }
+                } @else {
+                    p.teks-penjelasan {
+                        "Halo " (pengguna.nama) ", kelilingi plaza blok, temui NPC, kumpulkan EW Coin, "
+                        "dan selesaikan misi praktik. Avatarmu: " (pengguna.avatar.ringkasan()) ". "
+                        a href="/profil#avatar" { "Ubah avatar di profil" }
+                        "."
+                    }
+                }
+                h2.jarak-atas { "Misi Praktik" }
                 div.grid {
                     @for m in &semua_misi {
                         article.kartu {
                             @if selesai_ids.contains(&m.id) { span.badge { "SELESAI" } }
                             h3 { (m.judul) }
                             p.meta { (nama_ruangan_id(&m.ruangan)) " — hadiah " (format_angka_id(m.hadiah)) " EW Coin" }
-                            p { (m.instruksi) }
+                            p.teks-penjelasan { (m.instruksi) }
                             p { a.btn href=(format!("/praktik?misi={}", m.slug)) { "MULAI MISI" } }
                         }
                     }
@@ -4108,10 +4263,9 @@ async fn praktik(
                 (bagian_ekonomi(ekonomi.as_ref()))
                 p.meta { "Lencana dan hadiah misi hanya permainan berpoin; tidak memengaruhi nilai kuis atau sertifikat." }
                 p { a.btn.lembut href="/dashboard" { "KEMBALI KE DASBOR" } }
-                noscript { p.galat { "Aktifkan JavaScript/WebAssembly untuk menjalankan dunia 3D." } }
-                script { (PreEscaped(SKRIP_JEMBATAN_GAME)) }
             } }
         },
+        "praktik",
     )
     .into_response()
 }
@@ -4610,6 +4764,10 @@ window.addEventListener('message', function (e) {
   if (e.origin !== window.location.origin) return;
   var d = e.data;
   if (!d || typeof d !== 'object') return;
+  if (d.tipe === 'kembali-dashboard') {
+    window.location.href = '/dashboard';
+    return;
+  }
   if (d.tipe === 'ringkasan-ekonomi') {
     if (typeof d.event_id !== 'string') return;
     var koin = Number(d.koin), nilai = Number(d.nilai_usaha), misi = Number(d.misi_harian_selesai);
@@ -4632,6 +4790,34 @@ window.addEventListener('message', function (e) {
   }
 });
 ewKirimAntreInduk();
+"#;
+
+/// Layar penuh area game + kunci orientasi landscape bila tersedia.
+/// Tombol `#tombol-layar-penuh` meminta fullscreen pada `#area-game`;
+/// di HP Android juga mencoba kunci landscape (abaikan bila ditolak).
+const SKRIP_LAYAR_PENUH: &str = r#"
+(function(){
+  var area=document.getElementById('area-game');
+  var tombol=document.getElementById('tombol-layar-penuh');
+  if(!area||!tombol)return;
+  tombol.addEventListener('click',function(){
+    try{
+      if(document.fullscreenElement){document.exitFullscreen();}
+      else if(area.requestFullscreen){area.requestFullscreen().catch(function(){});}
+      else if(area.webkitRequestFullscreen){area.webkitRequestFullscreen();}
+      try{
+        var p=document.fullscreenElement?document.fullscreenElement.requestPointerLock:null;
+        void p;
+      }catch(e){}
+      try{
+        if(screen.orientation&&screen.orientation.lock){screen.orientation.lock('landscape').catch(function(){});}
+      }catch(e){}
+    }catch(e){}
+  });
+  document.addEventListener('fullscreenchange',function(){
+    tombol.textContent=document.fullscreenElement?'KELUAR PENUH':'LAYAR PENUH';
+  });
+})();
 "#;
 
 #[derive(Serialize)]
@@ -4928,6 +5114,7 @@ fn halaman_sertifikat(p: &Pengguna, s: &Sertifikat) -> Html<String> {
                 }
             } }
         },
+        "kursus",
     )
 }
 
@@ -5094,6 +5281,7 @@ async fn verifikasi_get(
                     }
                 } }
             },
+            "",
         )
         .into_response(),
         None => pesan_page(
@@ -5423,6 +5611,7 @@ async fn kelola_get(State(state): State<AppState>, headers: HeaderMap) -> Respon
                 (bagian_essay_menunggu(&pengguna, &essay))
             } }
         },
+        "kelola",
     )
     .into_response()
 }
@@ -5466,6 +5655,7 @@ async fn kursus_baru_get(State(state): State<AppState>, headers: HeaderMap) -> R
                 (form_kursus(&pengguna, "/kelola/kursus", None))
             } }
         },
+        "kelola",
     )
     .into_response()
 }
@@ -5649,6 +5839,7 @@ async fn kursus_edit_get(
                 }
             } }
         },
+        "kelola",
     )
     .into_response()
 }
@@ -6163,6 +6354,7 @@ async fn materi_baru_get(
                 (form_materi(&pengguna, &format!("/kelola/kursus/{}/materi", kursus.id), None))
             } }
         },
+        "kelola",
     )
     .into_response()
 }
@@ -6367,6 +6559,7 @@ async fn materi_edit_get(
                 p { a.btn.lembut href=(format!("/kelola/kursus/{}/edit", kursus.id)) { "KEMBALI KE KURSUS" } }
             } }
         },
+        "kelola",
     )
     .into_response()
 }
@@ -6613,6 +6806,7 @@ async fn kuis_baru_get(
                 (form_kuis(&pengguna, &format!("/kelola/kursus/{}/kuis", kursus.id), None))
             } }
         },
+        "kelola",
     )
     .into_response()
 }
@@ -6809,6 +7003,7 @@ async fn kuis_edit_get(
                 p { a.btn.lembut href=(format!("/kelola/kursus/{}/edit", kursus.id)) { "KEMBALI KE KURSUS" } }
             } }
         },
+        "kelola",
     )
     .into_response()
 }
@@ -7259,6 +7454,7 @@ async fn profil_get(State(state): State<AppState>, headers: HeaderMap) -> Respon
                 }
             } }
         },
+        "profil",
     )
     .into_response()
 }
@@ -7584,6 +7780,7 @@ async fn peringkat_get(State(state): State<AppState>, headers: HeaderMap) -> Res
                 }
             } }
         },
+        "peringkat",
     )
     .into_response()
 }
@@ -7846,6 +8043,7 @@ async fn jadwal_get(
                 (form_jadwal(&pengguna, "/jadwal", None, &kursus_terbit))
             } }
         },
+        "jadwal",
     )
     .into_response()
 }
@@ -7964,6 +8162,7 @@ async fn jadwal_edit_get(
                 p { a.btn.lembut href="/jadwal" { "KEMBALI KE JADWAL" } }
             } }
         },
+        "jadwal",
     )
     .into_response()
 }
@@ -8204,7 +8403,7 @@ async fn asisten_get(State(state): State<AppState>, headers: HeaderMap) -> Respo
             section { div.wrap {
                 span.badge { "BIZZY — ASISTEN USAHA LOKAL" }
                 h1 { "Asisten Usaha" }
-                p {
+                p.teks-penjelasan {
                     "Halo " (pengguna.nama) ", aku Bizzy. Aku menjawab dari FAQ usaha Samarinda "
                     "dan materi kursus terbit yang bisa kamu akses — tanpa API eksternal. "
                     "Bila tidak tahu, aku akan bilang terus terang."
@@ -8235,14 +8434,16 @@ async fn asisten_get(State(state): State<AppState>, headers: HeaderMap) -> Respo
                         }
                     }
                 }
-                form.kotak.lebar method="post" action="/asisten" {
-                    (input_csrf(&pengguna))
-                    label for="pertanyaan" { "Tanyakan ke Bizzy (3–500 karakter)" }
-                    textarea #pertanyaan name="pertanyaan" required minlength="3" maxlength="500" rows="3"
-                        placeholder="Contoh: bagaimana cara membuat NIB di Samarinda?" {}
-                    p { button.btn type="submit" { "TANYA BIZZY" } }
+                div.panel-aman {
+                    form.kotak.lebar method="post" action="/asisten" {
+                        (input_csrf(&pengguna))
+                        label for="pertanyaan" { "Tanyakan ke Bizzy (3–500 karakter)" }
+                        textarea #pertanyaan name="pertanyaan" required minlength="3" maxlength="500" rows="3"
+                            placeholder="Contoh: bagaimana cara membuat NIB di Samarinda?" {}
+                        p { button.btn type="submit" { "TANYA BIZZY" } }
+                    }
                 }
-                h2 { "Contoh Topik" }
+                h2.jarak-atas #contoh-topik { "Contoh Topik" }
                 div.aksi {
                     @for contoh in [
                         "Bagaimana cara membuat NIB?",
@@ -8260,6 +8461,7 @@ async fn asisten_get(State(state): State<AppState>, headers: HeaderMap) -> Respo
                 }
             } }
         },
+        "asisten",
     )
     .into_response()
 }
@@ -8548,6 +8750,7 @@ fn buat_router(state: AppState) -> Router {
         .route("/sertifikat/{kode}/unduh", get(sertifikat_unduh))
         .route("/verifikasi/{kode}", get(verifikasi_get))
         .route("/praktik", get(praktik))
+        .route("/praktik/panduan", get(praktik_panduan))
         .route("/api/progres-game", post(api_progres_game))
         .route("/api/ringkasan-ekonomi", post(api_ringkasan_ekonomi))
         .route("/api/avatar", post(api_avatar))

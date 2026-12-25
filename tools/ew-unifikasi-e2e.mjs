@@ -126,6 +126,7 @@ process.on('unhandledRejection', (e) => {
 const chrome = await startChrome({ devtoolsPort: 9335, windowSize: '1024,720' });
 const cdp = await connectCdp({ devtoolsPort: 9335, outDir });
 const hasil = {};
+const jejakGerak = [];
 let lulus = false;
 
 const ev = (e) => cdp.ev(e);
@@ -152,39 +153,96 @@ async function siapkanDunia() {
   return wasm;
 }
 
-// Klik fokus iframe lalu gerakkan pemain: putar (Q/E ~90 dtk-derajat),
-// maju, tekan F — diulang sampai misi tercatat (jarak NPC 3 m).
+// Fokuskan canvas lewat DOM, lalu gerakkan pemain dengan strafe relatif
+// ke kamera awal (D=timur, A=barat). Jangan klik dunia: pada pointer lock
+// klik kiri juga adalah interaksi dan bisa membuka dialog NPC sebelum misi.
 async function selesaikanMisi(arah) {
-  const kotak = await ev(`(() => { const r=document.getElementById('bingkai-game').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
-  await cdp.click(kotak.x, kotak.y);
-  await sleep(400);
-  const putar = arah === 'timur' ? ['KeyQ', 'q'] : arah === 'barat' ? ['KeyE', 'e'] : null;
-  if (putar) {
-    await cdp.hold(putar[0], putar[1], 900);
-    await sleep(800); // kamera mengejar sudut_target
-  }
-  const baca = () => ev(`(() => { const f=document.getElementById('bingkai-game'); try { return f.contentWindow.__ewHasil || null; } catch(e){ return null; } })()`);
-  for (let i = 0; i < 6; i++) {
-    await cdp.hold('KeyW', 'w', 700);
-    await cdp.tap('KeyF', 'f');
-    await sleep(500);
-    const h = await baca();
-    if (h) return h;
-  }
-  // Masih gagal: sapu busur kecil (spawn bisa bergeser dari validasi
-  // titik_spawn_aman) — putar tambahan lalu jalan + F lagi.
-  if (putar) {
-    for (let extra = 0; extra < 3; extra++) {
-      await cdp.hold(putar[0], putar[1], 350);
-      await sleep(600);
-      await cdp.hold('KeyW', 'w', 700);
+  // Telemetri dibaca dari jendela iframe yang sama dengan game. __ewHud
+  // disediakan Rust (posisi/masukan/panel), sedangkan sisanya state glue.
+  const baca = () => ev(`(() => {
+    const f=document.getElementById('bingkai-game');
+    try {
+      const w=f.contentWindow;
+      const simpan={};
+      for (let i=0;i<w.localStorage.length;i++) {
+        const k=w.localStorage.key(i);
+        if (k && (k.startsWith('ew-misi-') || k.startsWith('ew-antre-'))) {
+          simpan[k]=w.localStorage.getItem(k);
+        }
+      }
+      return {
+        hasil:w.__ewHasil || null,
+        hud:w.__ewHud || null,
+        status:w.__ewStatus || '',
+        gagal:w.__ewGagal || null,
+        siap:!!w.__ewWasmSiap,
+        mulai:!!w.__ewMulai,
+        fokus:w.document.hasFocus(),
+        pointer:w.document.pointerLockElement ? w.document.pointerLockElement.id : null,
+        aktif:w.document.activeElement ? w.document.activeElement.id : null,
+        src:f.src,
+        simpan
+      };
+    } catch(e) { return {error:String(e)}; }
+  })()`);
+  const catat = async (label) => {
+    const d = await baca();
+    jejakGerak.push({arah, label, ...d});
+    console.log('PROGRES: gerak ' + arah + ' ' + label + ' -> ' + JSON.stringify(d));
+    return d;
+  };
+  await ev(`(() => {
+    const f=document.getElementById('bingkai-game');
+    try {
+      const w=f.contentWindow;
+      if (w.document.pointerLockElement) w.document.exitPointerLock();
+      const canvas=w.document.getElementById('glcanvas');
+      if (canvas) canvas.focus();
+      w.focus();
+      return {aktif:w.document.activeElement ? w.document.activeElement.id : null};
+    } catch(e) { return {error:String(e)}; }
+  })()`);
+  await sleep(300);
+  await catat('fokus-canvas');
+  const target = arah === 'timur' ? [7, 5] : [-7, 4];
+  const gerak = arah === 'timur' ? ['KeyD', 'd'] : ['KeyA', 'a'];
+  const dekat = (d) => {
+    const p = d && d.hud && d.hud.pemain;
+    return Array.isArray(p) && p.length === 2 &&
+      Math.hypot(p[0] - target[0], p[1] - target[1]) <= 2.35;
+  };
+  let punyaHud = false;
+  for (let i = 0; i < 12; i++) {
+    const sebelum = await catat('posisi ' + i);
+    if (sebelum.hasil) return sebelum.hasil;
+    if (sebelum.hud && Array.isArray(sebelum.hud.pemain)) punyaHud = true;
+    if (dekat(sebelum)) {
+      // F hanya setelah target misi benar-benar dalam jangkauan; bila
+      // ternyata dialog NPC terbuka, tutup dulu agar input tidak terblokir.
       await cdp.tap('KeyF', 'f');
       await sleep(500);
-      const h = await baca();
-      if (h) return h;
+      const d = await catat('F ' + i);
+      if (d.hasil) return d.hasil;
+      if (d.hud && d.hud.panel === 2) {
+        await cdp.tap('Escape', 'Escape');
+        await sleep(300);
+      }
+    } else {
+      await cdp.hold(gerak[0], gerak[1], 500);
+      await sleep(250);
+      const sesudah = await catat('gerak ' + i);
+      if (sesudah.hasil) return sesudah.hasil;
+      if (sesudah.hud && Array.isArray(sesudah.hud.pemain)) punyaHud = true;
+      if (!punyaHud) {
+        // Kompatibilitas dengan artefak wasm lama yang belum punya HUD.
+        await cdp.tap('KeyF', 'f');
+        await sleep(500);
+        const d = await catat('fallback-F ' + i);
+        if (d.hasil) return d.hasil;
+      }
     }
   }
-  return await baca();
+  return (await catat('akhir')).hasil || null;
 }
 
 try {
@@ -245,6 +303,15 @@ try {
   console.log('PROGRES: offline galat ->', JSON.stringify(hasil.offlineGalat));
   await cdp.shot('06-offline-dasbor.png');
   hasil.wasmMisi2 = await (async () => { await bukaMisi(1); return siapkanDunia(); })();
+  hasil.misi2Konteks = await ev(`(() => {
+    const f=document.getElementById('bingkai-game');
+    return {
+      src:f.src,
+      pil:Array.from(document.querySelectorAll('#pil-misi button')).map(b=>({teks:b.textContent,disabled:b.disabled})),
+      galat:(document.getElementById('galat')||{}).textContent || ''
+    };
+  })()`);
+  console.log('PROGRES: konteks misi2 ->', JSON.stringify(hasil.misi2Konteks));
   hasil.misi2Offline = await selesaikanMisi('barat');
   console.log('PROGRES: misi2 offline ->', JSON.stringify(hasil.misi2Offline));
   await sleep(1500);
@@ -306,6 +373,7 @@ try {
   await cdp.shot('09-avatar-baru.png');
 
   console.log('PROGRES: avatar ->', JSON.stringify({ganti: hasil.gantiAvatar, shell: hasil.avatarShell, iframe: (hasil.iframeAvatar||'').slice(0,160)}));
+  hasil.jejakGerak = jejakGerak;
   console.log(JSON.stringify(hasil, null, 2));
 
   // Gerbang lulus CI.
@@ -331,6 +399,7 @@ try {
     misi2Tersimpan &&
     avatarOk;
 } catch (e) {
+  hasil.jejakGerak = jejakGerak;
   console.error('UNIFIKASI_ERROR:', e && e.stack ? e.stack : String(e));
   console.log('HASIL_SEBAGAI', JSON.stringify(hasil));
 } finally {
@@ -351,6 +420,7 @@ if (lulus) {
 }
 // Ringkasan satu baris TERAKHIR — dump langkah memakai `tail | tac`, jadi
 // baris terbaru (termasuk JSON hasil) yang tersimpan sebagai anotasi.
+hasil.jejakGerak = jejakGerak;
 console.log('HASIL_JSON ' + JSON.stringify(hasil));
 console.log(lulus ? 'UNIFIKASI_LULUS' : 'UNIFIKASI_GAGAL');
 process.exit(lulus ? 0 : 1);
